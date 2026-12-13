@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "moodle-mcp",
+  "main": "server/index.js",
+  "compatibility_date": "2026-08-04",
+  "durable_objects": {
+    "bindings": [{ "name": "MOODLE_AUTH", "class_name": "MoodleAuth" }]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["MoodleAuth"] }
+  ]
+}

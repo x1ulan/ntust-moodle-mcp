@@ -1,0 +1,109 @@
+import { strFromU8, unzipSync } from 'fflate'
+import { parseDocument } from 'htmlparser2'
+
+const children = (node, name) => (node?.children ?? []).filter(child => !name || child.name?.split(':').at(-1) === name)
+const first = (node, name) => children(node, name)[0]
+const content = node => node.type === 'text' ? node.data : (node.children ?? []).map(content).join('')
+const attribute = (node, key) => Object.entries(node?.attribs ?? {}).find(([name]) => name.split(':').at(-1) === key)?.[1]
+function named(node, name) {
+  return children(node).flatMap(child => child.name?.split(':').at(-1) === name ? [child] : named(child, name))
+}
+
+function archive(data, folder) {
+  let size = 0
+  const files = unzipSync(data, {
+    filter(entry) {
+      if (!entry.name.startsWith(folder + '/') || !/\.(xml|rels)$/.test(entry.name)) return false
+      size += entry.originalSize
+      if (size > 16 * 1024 * 1024) throw new Error('Office document XML exceeds the extraction limit')
+      return true
+    },
+  })
+  return path => {
+    const data = files[path]
+    return data ? parseDocument(strFromU8(data), { xmlMode: true }) : null
+  }
+}
+
+function paragraph(node) {
+  const visit = child => {
+    const tag = child.name?.split(':').at(-1)
+    if (tag === 't') return content(child)
+    if (tag === 'tab') return '\t'
+    if (tag === 'br') return '\n'
+    return (child.children ?? []).map(visit).join('')
+  }
+  return visit(node).trim()
+}
+
+function table(node) {
+  return children(node, 'tr').map(row => children(row, 'tc')
+    .map(cell => named(cell, 'p').map(paragraph).join('\n').trim()).join(' | '))
+}
+
+export function readDocx(data) {
+  const xml = archive(data, 'word')
+  const body = first(first(xml('word/document.xml'), 'document'), 'body')
+  if (!body) throw new Error('Missing Word document body')
+  const styles = new Map(named(xml('word/styles.xml'), 'style')
+    .map(style => [attribute(style, 'styleId'), attribute(first(style, 'name'), 'val')]))
+  const lines = []
+  for (const element of children(body)) {
+    const name = element.name?.split(':').at(-1)
+    if (name === 'tbl') lines.push(...table(element))
+    if (name === 'p') {
+      const text = paragraph(element)
+      if (!text) continue
+      const styleId = attribute(first(first(element, 'pPr'), 'pStyle'), 'val')
+      const heading = /^(?:heading)[ -]?(\d)$/i.exec(styles.get(styleId) ?? styleId ?? '')
+      lines.push(heading ? '#'.repeat(Number(heading[1])) + ' ' + text : text)
+    }
+  }
+  return lines.join('\n')
+}
+
+function relationships(xml, path) {
+  const slash = path.lastIndexOf('/')
+  const folder = path.slice(0, slash + 1)
+  const filename = path.slice(slash + 1)
+  const base = new URL(path, 'https://document.invalid')
+  return new Map(named(xml(folder + '_rels/' + filename + '.rels'), 'Relationship')
+    .filter(node => node.attribs.TargetMode !== 'External')
+    .map(node => [node.attribs.Id, {
+      type: node.attribs.Type?.split('/').at(-1),
+      path: new URL(node.attribs.Target, base).pathname.slice(1),
+    }]))
+}
+
+export function openPptx(data) {
+  const xml = archive(data, 'ppt')
+  const presentationPath = 'ppt/presentation.xml'
+  const presentation = xml(presentationPath)
+  if (!presentation) throw new Error('Missing PowerPoint presentation')
+  const links = relationships(xml, presentationPath)
+  const slides = named(presentation, 'sldId').map(slide => links.get(slide.attribs['r:id'])?.path).filter(Boolean)
+  return {
+    length: slides.length,
+    text(index) {
+      const lines = []
+      const slide = xml(slides[index])
+      function readShapes(parent) {
+        for (const shape of children(parent)) {
+          const tag = shape.name?.split(':').at(-1)
+          if (tag === 'grpSp') readShapes(shape)
+          const text = named(first(shape, 'txBody'), 'p').map(paragraph).filter(Boolean).join('\n')
+          if (text) lines.push(text)
+          for (const node of named(first(shape, 'graphic'), 'tbl')) lines.push(...table(node))
+        }
+      }
+      readShapes(named(slide, 'spTree')[0])
+      const notes = [...relationships(xml, slides[index]).values()].find(link => link.type === 'notesSlide')
+      if (notes) {
+        const body = named(xml(notes.path), 'sp').find(shape => named(shape, 'ph').some(node => node.attribs.type === 'body'))
+        const text = named(first(body, 'txBody'), 'p').map(paragraph).filter(Boolean).join('\n')
+        if (text) lines.push('[Speaker notes]\n' + text)
+      }
+      return lines.join('\n')
+    },
+  }
+}

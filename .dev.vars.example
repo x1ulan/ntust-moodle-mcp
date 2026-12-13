@@ -1,0 +1,12 @@
+# Copy to .dev.vars for wrangler dev.
+MOODLE_URL="https://moodle.example.edu/webservice/rest/server.php"
+MOODLE_TOKEN="your-moodle-mobile-web-service-token"
+MCP_ACCESS_TOKEN="your-separate-random-mcp-bearer-token"
+
+# Alternatively, leave MOODLE_TOKEN out and set both SSO secrets.
+# MOODLE_SSO_USERNAME="your-sso-username"
+# MOODLE_SSO_PASSWORD="your-sso-password"
+
+# Optional Node file reader for documents larger than 25 MiB.
+# MOODLE_FILE_READER_URL="https://reader.example.edu/read"
+# MOODLE_FILE_READER_TOKEN="your-separate-random-reader-token"

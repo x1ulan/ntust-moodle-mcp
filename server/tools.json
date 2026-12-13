@@ -1,0 +1,2815 @@
+[
+  {
+    "name": "list_course_files",
+    "description": "List a course's files with module IDs, names, paths, types, sizes and dates, without tokens.\n\n    readable is true when read_course_file can return the file's contents.\n    ",
+    "inputSchema": {
+      "properties": {
+        "courseid": {
+          "title": "Courseid",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "courseid"
+      ],
+      "title": "list_course_filesArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "CourseFile": {
+          "properties": {
+            "moduleid": {
+              "title": "Moduleid",
+              "type": "integer"
+            },
+            "module": {
+              "title": "Module",
+              "type": "string"
+            },
+            "section": {
+              "title": "Section",
+              "type": "string"
+            },
+            "filename": {
+              "title": "Filename",
+              "type": "string"
+            },
+            "filepath": {
+              "title": "Filepath",
+              "type": "string"
+            },
+            "filesize": {
+              "title": "Filesize",
+              "type": "integer"
+            },
+            "mimetype": {
+              "title": "Mimetype",
+              "type": "string"
+            },
+            "timemodified": {
+              "title": "Timemodified",
+              "type": "integer"
+            },
+            "readable": {
+              "title": "Readable",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "moduleid",
+            "module",
+            "section",
+            "filename",
+            "filepath",
+            "filesize",
+            "mimetype",
+            "timemodified",
+            "readable"
+          ],
+          "title": "CourseFile",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "items": {
+            "$ref": "#/$defs/CourseFile"
+          },
+          "title": "Result",
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "list_course_filesOutput",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "read_course_file",
+    "description": "Read a course file's contents: text from PDF, .docx, .pptx, plain text and source code; images as images.\n\n    Use list_course_files to find moduleid and filename; pass filepath when a folder has\n    duplicate names. For PDFs and slides, pages selects pages or slides (\"3\", \"2-5\", \"1,4,7-\",\n    1-based). For other text, offset is the character to start from. max_chars caps the\n    text returned (default 60000, at most 140000); the header says how to get the rest.\n    Nothing is saved to disk. Scanned PDFs have no text to extract. Limit 25 MiB per file.\n    ",
+    "inputSchema": {
+      "properties": {
+        "courseid": {
+          "title": "Courseid",
+          "type": "integer"
+        },
+        "moduleid": {
+          "title": "Moduleid",
+          "type": "integer"
+        },
+        "filename": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filename"
+        },
+        "filepath": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filepath"
+        },
+        "pages": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pages"
+        },
+        "offset": {
+          "default": 0,
+          "title": "Offset",
+          "type": "integer"
+        },
+        "max_chars": {
+          "default": 60000,
+          "title": "Max Chars",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "courseid",
+        "moduleid"
+      ],
+      "title": "read_course_fileArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_course_file_download",
+    "description": "Create a five-minute link to download the original course file (up to 512 MiB). Use list_course_files to find the module ID, filename, and folder. Anyone with the link can retrieve this file before it expires. Use read_course_file when you need the document text or image in this conversation.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseid": {
+          "title": "Courseid",
+          "type": "integer"
+        },
+        "moduleid": {
+          "title": "Moduleid",
+          "type": "integer"
+        },
+        "filename": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filename"
+        },
+        "filepath": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filepath"
+        }
+      },
+      "required": [
+        "courseid",
+        "moduleid"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "filesize": {
+          "type": "integer"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "url",
+        "filename",
+        "filesize",
+        "expires_at"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "get_upcoming_events",
+    "description": "Get upcoming events from moodle",
+    "inputSchema": {
+      "properties": {},
+      "title": "get_upcoming_eventsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "UpcomingEvent": {
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "integer"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "formattedtime": {
+              "title": "Formattedtime",
+              "type": "string"
+            },
+            "url": {
+              "title": "Url",
+              "type": "string"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "popupname": {
+              "title": "Popupname",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "formattedtime",
+            "url",
+            "description",
+            "popupname"
+          ],
+          "title": "UpcomingEvent",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "items": {
+            "$ref": "#/$defs/UpcomingEvent"
+          },
+          "title": "Result",
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_upcoming_eventsOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "get_my_courses",
+    "description": "Get all courses the current user is enrolled in",
+    "inputSchema": {
+      "properties": {},
+      "title": "get_my_coursesArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "Course": {
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "integer"
+            },
+            "fullname": {
+              "title": "Fullname",
+              "type": "string"
+            },
+            "shortname": {
+              "title": "Shortname",
+              "type": "string"
+            },
+            "category": {
+              "title": "Category",
+              "type": "integer"
+            },
+            "progress": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Progress"
+            },
+            "format": {
+              "title": "Format",
+              "type": "string"
+            },
+            "startdate": {
+              "title": "Startdate",
+              "type": "integer"
+            },
+            "enddate": {
+              "title": "Enddate",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "fullname",
+            "shortname",
+            "category",
+            "progress",
+            "format",
+            "startdate",
+            "enddate"
+          ],
+          "title": "Course",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "items": {
+            "$ref": "#/$defs/Course"
+          },
+          "title": "Result",
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_my_coursesOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "get_course_content",
+    "description": "Get sections and modules for a specific course by its ID",
+    "inputSchema": {
+      "properties": {
+        "courseid": {
+          "title": "Courseid",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "courseid"
+      ],
+      "title": "get_course_contentArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "CourseModule": {
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "integer"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "modname": {
+              "title": "Modname",
+              "type": "string"
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Url"
+            },
+            "contents": {
+              "anyOf": [
+                {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Contents"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "modname",
+            "url",
+            "contents"
+          ],
+          "title": "CourseModule",
+          "type": "object"
+        },
+        "CourseSection": {
+          "properties": {
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "section": {
+              "title": "Section",
+              "type": "integer"
+            },
+            "visible": {
+              "title": "Visible",
+              "type": "integer"
+            },
+            "uservisible": {
+              "title": "Uservisible",
+              "type": "boolean"
+            },
+            "modules": {
+              "items": {
+                "$ref": "#/$defs/CourseModule"
+              },
+              "title": "Modules",
+              "type": "array"
+            }
+          },
+          "required": [
+            "name",
+            "section",
+            "visible",
+            "uservisible",
+            "modules"
+          ],
+          "title": "CourseSection",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "items": {
+            "$ref": "#/$defs/CourseSection"
+          },
+          "title": "Result",
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_course_contentOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "get_assignments",
+    "description": "Get assignments for courses. Optionally filter by course IDs. Returns all enrolled courses' assignments if no course IDs are provided.",
+    "inputSchema": {
+      "properties": {
+        "courseids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Courseids"
+        }
+      },
+      "title": "get_assignmentsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "Assignment": {
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "integer"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "duedate": {
+              "title": "Duedate",
+              "type": "integer"
+            },
+            "cutoffdate": {
+              "title": "Cutoffdate",
+              "type": "integer"
+            },
+            "intro": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Intro"
+            },
+            "courseid": {
+              "title": "Courseid",
+              "type": "integer"
+            },
+            "coursename": {
+              "title": "Coursename",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "duedate",
+            "cutoffdate",
+            "intro",
+            "courseid",
+            "coursename"
+          ],
+          "title": "Assignment",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "items": {
+            "$ref": "#/$defs/Assignment"
+          },
+          "title": "Result",
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_assignmentsOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "get_assignment_status",
+    "description": "Get submission and grading status for a specific assignment by its ID",
+    "inputSchema": {
+      "properties": {
+        "assignid": {
+          "title": "Assignid",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "assignid"
+      ],
+      "title": "get_assignment_statusArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "properties": {
+        "submission_status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Submission Status"
+        },
+        "grading_status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Grading Status"
+        },
+        "duedate": {
+          "title": "Duedate",
+          "type": "integer"
+        },
+        "cutoffdate": {
+          "title": "Cutoffdate",
+          "type": "integer"
+        },
+        "extensionduedate": {
+          "title": "Extensionduedate",
+          "type": "integer"
+        },
+        "late": {
+          "title": "Late",
+          "type": "boolean"
+        },
+        "submitted": {
+          "title": "Submitted",
+          "type": "boolean"
+        },
+        "graded": {
+          "title": "Graded",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "submission_status",
+        "grading_status",
+        "duedate",
+        "cutoffdate",
+        "extensionduedate",
+        "late",
+        "submitted",
+        "graded"
+      ],
+      "title": "AssignmentStatus",
+      "type": "object"
+    }
+  },
+  {
+    "name": "get_upcoming_deadlines",
+    "description": "Get upcoming assignment deadlines across all courses, sorted by due date",
+    "inputSchema": {
+      "properties": {},
+      "title": "get_upcoming_deadlinesArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "UpcomingDeadline": {
+          "properties": {
+            "assignment_id": {
+              "title": "Assignment Id",
+              "type": "integer"
+            },
+            "assignment_name": {
+              "title": "Assignment Name",
+              "type": "string"
+            },
+            "course_name": {
+              "title": "Course Name",
+              "type": "string"
+            },
+            "duedate": {
+              "title": "Duedate",
+              "type": "integer"
+            },
+            "duedate_formatted": {
+              "title": "Duedate Formatted",
+              "type": "string"
+            },
+            "submitted": {
+              "title": "Submitted",
+              "type": "boolean"
+            },
+            "submission_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Submission Status"
+            }
+          },
+          "required": [
+            "assignment_id",
+            "assignment_name",
+            "course_name",
+            "duedate",
+            "duedate_formatted",
+            "submitted",
+            "submission_status"
+          ],
+          "title": "UpcomingDeadline",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "items": {
+            "$ref": "#/$defs/UpcomingDeadline"
+          },
+          "title": "Result",
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_upcoming_deadlinesOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "get_grades",
+    "description": "Get grade overview for all courses, or detailed grades for a specific course if courseid is provided",
+    "inputSchema": {
+      "properties": {
+        "courseid": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Courseid"
+        }
+      },
+      "title": "get_gradesArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "CourseGrade": {
+          "properties": {
+            "courseid": {
+              "title": "Courseid",
+              "type": "integer"
+            },
+            "course_name": {
+              "title": "Course Name",
+              "type": "string"
+            },
+            "grade": {
+              "title": "Grade",
+              "type": "string"
+            },
+            "rank": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rank"
+            }
+          },
+          "required": [
+            "courseid",
+            "course_name",
+            "grade",
+            "rank"
+          ],
+          "title": "CourseGrade",
+          "type": "object"
+        },
+        "GradeItem": {
+          "properties": {
+            "itemname": {
+              "title": "Itemname",
+              "type": "string"
+            },
+            "grade": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Grade"
+            },
+            "percentage": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Percentage"
+            },
+            "feedback": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Feedback"
+            }
+          },
+          "required": [
+            "itemname",
+            "grade",
+            "percentage",
+            "feedback"
+          ],
+          "title": "GradeItem",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/CourseGrade"
+              },
+              "type": "array"
+            },
+            {
+              "items": {
+                "$ref": "#/$defs/GradeItem"
+              },
+              "type": "array"
+            }
+          ],
+          "title": "Result"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_gradesOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "search_course_materials",
+    "description": "Search across all course materials by query string",
+    "inputSchema": {
+      "properties": {
+        "query": {
+          "title": "Query",
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "title": "search_course_materialsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "SearchResult": {
+          "properties": {
+            "title": {
+              "title": "Title",
+              "type": "string"
+            },
+            "url": {
+              "title": "Url",
+              "type": "string"
+            },
+            "content": {
+              "title": "Content",
+              "type": "string"
+            },
+            "course_name": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Course Name"
+            }
+          },
+          "required": [
+            "title",
+            "url",
+            "content",
+            "course_name"
+          ],
+          "title": "SearchResult",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "items": {
+            "$ref": "#/$defs/SearchResult"
+          },
+          "title": "Result",
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "search_course_materialsOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "semester_dashboard",
+    "description": "Get an aggregated overview combining courses, upcoming deadlines, and grades",
+    "inputSchema": {
+      "properties": {},
+      "title": "semester_dashboardArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "GradeItem": {
+          "properties": {
+            "itemname": {
+              "title": "Itemname",
+              "type": "string"
+            },
+            "grade": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Grade"
+            },
+            "percentage": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Percentage"
+            },
+            "feedback": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Feedback"
+            }
+          },
+          "required": [
+            "itemname",
+            "grade",
+            "percentage",
+            "feedback"
+          ],
+          "title": "GradeItem",
+          "type": "object"
+        },
+        "SemesterDashboardCourse": {
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "integer"
+            },
+            "fullname": {
+              "title": "Fullname",
+              "type": "string"
+            },
+            "shortname": {
+              "title": "Shortname",
+              "type": "string"
+            },
+            "progress": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Progress"
+            },
+            "grade": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Grade"
+            }
+          },
+          "required": [
+            "id",
+            "fullname",
+            "shortname",
+            "progress",
+            "grade"
+          ],
+          "title": "SemesterDashboardCourse",
+          "type": "object"
+        },
+        "UpcomingDeadline": {
+          "properties": {
+            "assignment_id": {
+              "title": "Assignment Id",
+              "type": "integer"
+            },
+            "assignment_name": {
+              "title": "Assignment Name",
+              "type": "string"
+            },
+            "course_name": {
+              "title": "Course Name",
+              "type": "string"
+            },
+            "duedate": {
+              "title": "Duedate",
+              "type": "integer"
+            },
+            "duedate_formatted": {
+              "title": "Duedate Formatted",
+              "type": "string"
+            },
+            "submitted": {
+              "title": "Submitted",
+              "type": "boolean"
+            },
+            "submission_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Submission Status"
+            }
+          },
+          "required": [
+            "assignment_id",
+            "assignment_name",
+            "course_name",
+            "duedate",
+            "duedate_formatted",
+            "submitted",
+            "submission_status"
+          ],
+          "title": "UpcomingDeadline",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "courses": {
+          "items": {
+            "$ref": "#/$defs/SemesterDashboardCourse"
+          },
+          "title": "Courses",
+          "type": "array"
+        },
+        "upcoming_deadlines": {
+          "items": {
+            "$ref": "#/$defs/UpcomingDeadline"
+          },
+          "title": "Upcoming Deadlines",
+          "type": "array"
+        },
+        "recent_grades": {
+          "items": {
+            "$ref": "#/$defs/GradeItem"
+          },
+          "title": "Recent Grades",
+          "type": "array"
+        }
+      },
+      "required": [
+        "courses",
+        "upcoming_deadlines",
+        "recent_grades"
+      ],
+      "title": "SemesterDashboard",
+      "type": "object"
+    }
+  },
+  {
+    "name": "get_actionable_tasks",
+    "description": "Returns prioritized list of tasks needing action, sorted by urgency (overdue first)",
+    "inputSchema": {
+      "properties": {},
+      "title": "get_actionable_tasksArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ActionableTask": {
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "integer"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "course": {
+              "title": "Course",
+              "type": "string"
+            },
+            "duedate": {
+              "title": "Duedate",
+              "type": "integer"
+            },
+            "duedate_formatted": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duedate Formatted"
+            },
+            "status": {
+              "title": "Status",
+              "type": "string"
+            },
+            "urgency": {
+              "title": "Urgency",
+              "type": "string"
+            },
+            "type": {
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "course",
+            "duedate",
+            "duedate_formatted",
+            "status",
+            "urgency",
+            "type"
+          ],
+          "title": "ActionableTask",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "items": {
+            "$ref": "#/$defs/ActionableTask"
+          },
+          "title": "Result",
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_actionable_tasksOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "get_overdue_assignments",
+    "description": "Returns assignments past due date that are unsubmitted, sorted by most overdue first",
+    "inputSchema": {
+      "properties": {},
+      "title": "get_overdue_assignmentsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "OverdueAssignment": {
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "integer"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "course": {
+              "title": "Course",
+              "type": "string"
+            },
+            "duedate": {
+              "title": "Duedate",
+              "type": "integer"
+            },
+            "duedate_formatted": {
+              "title": "Duedate Formatted",
+              "type": "string"
+            },
+            "days_overdue": {
+              "title": "Days Overdue",
+              "type": "integer"
+            },
+            "submission_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Submission Status"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "course",
+            "duedate",
+            "duedate_formatted",
+            "days_overdue",
+            "submission_status"
+          ],
+          "title": "OverdueAssignment",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "items": {
+            "$ref": "#/$defs/OverdueAssignment"
+          },
+          "title": "Result",
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_overdue_assignmentsOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "get_recent_activity",
+    "description": "Returns recent activity/updates across courses. Optionally specify 'since' as Unix timestamp (defaults to 7 days ago)",
+    "inputSchema": {
+      "properties": {
+        "since": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Since"
+        }
+      },
+      "title": "get_recent_activityArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "RecentActivity": {
+          "properties": {
+            "course": {
+              "title": "Course",
+              "type": "string"
+            },
+            "type": {
+              "title": "Type",
+              "type": "string"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "timestamp": {
+              "title": "Timestamp",
+              "type": "integer"
+            },
+            "timestamp_formatted": {
+              "title": "Timestamp Formatted",
+              "type": "string"
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Url"
+            }
+          },
+          "required": [
+            "course",
+            "type",
+            "description",
+            "timestamp",
+            "timestamp_formatted",
+            "url"
+          ],
+          "title": "RecentActivity",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "items": {
+            "$ref": "#/$defs/RecentActivity"
+          },
+          "title": "Result",
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_recent_activityOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "get_course_announcements",
+    "description": "Gets announcements from course news forums. Optionally filter by course ID",
+    "inputSchema": {
+      "properties": {
+        "courseid": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Courseid"
+        }
+      },
+      "title": "get_course_announcementsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "CourseAnnouncement": {
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "integer"
+            },
+            "subject": {
+              "title": "Subject",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            },
+            "course": {
+              "title": "Course",
+              "type": "string"
+            },
+            "author": {
+              "title": "Author",
+              "type": "string"
+            },
+            "date": {
+              "title": "Date",
+              "type": "integer"
+            },
+            "date_formatted": {
+              "title": "Date Formatted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "subject",
+            "message",
+            "course",
+            "author",
+            "date",
+            "date_formatted"
+          ],
+          "title": "CourseAnnouncement",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "items": {
+            "$ref": "#/$defs/CourseAnnouncement"
+          },
+          "title": "Result",
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_course_announcementsOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "get_course_health",
+    "description": "Overall health check for a course: progress, grades, unsubmitted/overdue counts",
+    "inputSchema": {
+      "properties": {
+        "courseid": {
+          "title": "Courseid",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "courseid"
+      ],
+      "title": "get_course_healthArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "properties": {
+        "courseid": {
+          "title": "Courseid",
+          "type": "integer"
+        },
+        "coursename": {
+          "title": "Coursename",
+          "type": "string"
+        },
+        "progress": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Progress"
+        },
+        "grade": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Grade"
+        },
+        "unsubmitted_count": {
+          "title": "Unsubmitted Count",
+          "type": "integer"
+        },
+        "overdue_count": {
+          "title": "Overdue Count",
+          "type": "integer"
+        },
+        "total_assignments": {
+          "title": "Total Assignments",
+          "type": "integer"
+        },
+        "last_activity": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Activity"
+        }
+      },
+      "required": [
+        "courseid",
+        "coursename",
+        "progress",
+        "grade",
+        "unsubmitted_count",
+        "overdue_count",
+        "total_assignments",
+        "last_activity"
+      ],
+      "title": "CourseHealth",
+      "type": "object"
+    }
+  },
+  {
+    "name": "get_course_progress",
+    "description": "Progress/completion for courses. Optionally specify a course ID, or get all courses",
+    "inputSchema": {
+      "properties": {
+        "courseid": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Courseid"
+        }
+      },
+      "title": "get_course_progressArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "CourseProgress": {
+          "properties": {
+            "courseid": {
+              "title": "Courseid",
+              "type": "integer"
+            },
+            "coursename": {
+              "title": "Coursename",
+              "type": "string"
+            },
+            "progress_percentage": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Progress Percentage"
+            },
+            "completed_activities": {
+              "title": "Completed Activities",
+              "type": "integer"
+            },
+            "total_activities": {
+              "title": "Total Activities",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "courseid",
+            "coursename",
+            "progress_percentage",
+            "completed_activities",
+            "total_activities"
+          ],
+          "title": "CourseProgress",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "result": {
+          "items": {
+            "$ref": "#/$defs/CourseProgress"
+          },
+          "title": "Result",
+          "type": "array"
+        }
+      },
+      "required": [
+        "result"
+      ],
+      "title": "get_course_progressOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "get_study_load",
+    "description": "Study load analysis showing assignment distribution by week, identifying heavy weeks",
+    "inputSchema": {
+      "properties": {},
+      "title": "get_study_loadArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "WeekLoad": {
+          "properties": {
+            "week_start": {
+              "title": "Week Start",
+              "type": "string"
+            },
+            "week_end": {
+              "title": "Week End",
+              "type": "string"
+            },
+            "assignment_count": {
+              "title": "Assignment Count",
+              "type": "integer"
+            },
+            "courses": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Courses",
+              "type": "array"
+            },
+            "load_level": {
+              "title": "Load Level",
+              "type": "string"
+            }
+          },
+          "required": [
+            "week_start",
+            "week_end",
+            "assignment_count",
+            "courses",
+            "load_level"
+          ],
+          "title": "WeekLoad",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "weeks": {
+          "items": {
+            "$ref": "#/$defs/WeekLoad"
+          },
+          "title": "Weeks",
+          "type": "array"
+        },
+        "total_assignments": {
+          "title": "Total Assignments",
+          "type": "integer"
+        },
+        "heaviest_week": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Heaviest Week"
+        },
+        "average_per_week": {
+          "title": "Average Per Week",
+          "type": "number"
+        }
+      },
+      "required": [
+        "weeks",
+        "total_assignments",
+        "heaviest_week",
+        "average_per_week"
+      ],
+      "title": "StudyLoad",
+      "type": "object"
+    }
+  },
+  {
+    "name": "daily_briefing",
+    "description": "Aggregated daily summary: overdue count, today's deadlines, recent grades, upcoming events, actionable tasks",
+    "inputSchema": {
+      "properties": {},
+      "title": "daily_briefingArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "GradeItem": {
+          "properties": {
+            "itemname": {
+              "title": "Itemname",
+              "type": "string"
+            },
+            "grade": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Grade"
+            },
+            "percentage": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Percentage"
+            },
+            "feedback": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Feedback"
+            }
+          },
+          "required": [
+            "itemname",
+            "grade",
+            "percentage",
+            "feedback"
+          ],
+          "title": "GradeItem",
+          "type": "object"
+        },
+        "UpcomingDeadline": {
+          "properties": {
+            "assignment_id": {
+              "title": "Assignment Id",
+              "type": "integer"
+            },
+            "assignment_name": {
+              "title": "Assignment Name",
+              "type": "string"
+            },
+            "course_name": {
+              "title": "Course Name",
+              "type": "string"
+            },
+            "duedate": {
+              "title": "Duedate",
+              "type": "integer"
+            },
+            "duedate_formatted": {
+              "title": "Duedate Formatted",
+              "type": "string"
+            },
+            "submitted": {
+              "title": "Submitted",
+              "type": "boolean"
+            },
+            "submission_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Submission Status"
+            }
+          },
+          "required": [
+            "assignment_id",
+            "assignment_name",
+            "course_name",
+            "duedate",
+            "duedate_formatted",
+            "submitted",
+            "submission_status"
+          ],
+          "title": "UpcomingDeadline",
+          "type": "object"
+        },
+        "UpcomingEvent": {
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "integer"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "formattedtime": {
+              "title": "Formattedtime",
+              "type": "string"
+            },
+            "url": {
+              "title": "Url",
+              "type": "string"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "popupname": {
+              "title": "Popupname",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "formattedtime",
+            "url",
+            "description",
+            "popupname"
+          ],
+          "title": "UpcomingEvent",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "date": {
+          "title": "Date",
+          "type": "string"
+        },
+        "overdue_count": {
+          "title": "Overdue Count",
+          "type": "integer"
+        },
+        "today_deadlines": {
+          "items": {
+            "$ref": "#/$defs/UpcomingDeadline"
+          },
+          "title": "Today Deadlines",
+          "type": "array"
+        },
+        "recent_grades": {
+          "items": {
+            "$ref": "#/$defs/GradeItem"
+          },
+          "title": "Recent Grades",
+          "type": "array"
+        },
+        "upcoming_events": {
+          "items": {
+            "$ref": "#/$defs/UpcomingEvent"
+          },
+          "title": "Upcoming Events",
+          "type": "array"
+        },
+        "actionable_tasks_summary": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Actionable Tasks Summary",
+          "type": "array"
+        }
+      },
+      "required": [
+        "date",
+        "overdue_count",
+        "today_deadlines",
+        "recent_grades",
+        "upcoming_events",
+        "actionable_tasks_summary"
+      ],
+      "title": "DailyBriefing",
+      "type": "object"
+    }
+  },
+  {
+    "name": "weekly_review",
+    "description": "Aggregated weekly summary: submitted/graded counts, upcoming deadlines, overdue count, progress",
+    "inputSchema": {
+      "properties": {},
+      "title": "weekly_reviewArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "CourseProgress": {
+          "properties": {
+            "courseid": {
+              "title": "Courseid",
+              "type": "integer"
+            },
+            "coursename": {
+              "title": "Coursename",
+              "type": "string"
+            },
+            "progress_percentage": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Progress Percentage"
+            },
+            "completed_activities": {
+              "title": "Completed Activities",
+              "type": "integer"
+            },
+            "total_activities": {
+              "title": "Total Activities",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "courseid",
+            "coursename",
+            "progress_percentage",
+            "completed_activities",
+            "total_activities"
+          ],
+          "title": "CourseProgress",
+          "type": "object"
+        },
+        "UpcomingDeadline": {
+          "properties": {
+            "assignment_id": {
+              "title": "Assignment Id",
+              "type": "integer"
+            },
+            "assignment_name": {
+              "title": "Assignment Name",
+              "type": "string"
+            },
+            "course_name": {
+              "title": "Course Name",
+              "type": "string"
+            },
+            "duedate": {
+              "title": "Duedate",
+              "type": "integer"
+            },
+            "duedate_formatted": {
+              "title": "Duedate Formatted",
+              "type": "string"
+            },
+            "submitted": {
+              "title": "Submitted",
+              "type": "boolean"
+            },
+            "submission_status": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Submission Status"
+            }
+          },
+          "required": [
+            "assignment_id",
+            "assignment_name",
+            "course_name",
+            "duedate",
+            "duedate_formatted",
+            "submitted",
+            "submission_status"
+          ],
+          "title": "UpcomingDeadline",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "week_start": {
+          "title": "Week Start",
+          "type": "string"
+        },
+        "week_end": {
+          "title": "Week End",
+          "type": "string"
+        },
+        "submitted_count": {
+          "title": "Submitted Count",
+          "type": "integer"
+        },
+        "graded_count": {
+          "title": "Graded Count",
+          "type": "integer"
+        },
+        "upcoming_deadlines": {
+          "items": {
+            "$ref": "#/$defs/UpcomingDeadline"
+          },
+          "title": "Upcoming Deadlines",
+          "type": "array"
+        },
+        "overdue_count": {
+          "title": "Overdue Count",
+          "type": "integer"
+        },
+        "progress_summary": {
+          "items": {
+            "$ref": "#/$defs/CourseProgress"
+          },
+          "title": "Progress Summary",
+          "type": "array"
+        }
+      },
+      "required": [
+        "week_start",
+        "week_end",
+        "submitted_count",
+        "graded_count",
+        "upcoming_deadlines",
+        "overdue_count",
+        "progress_summary"
+      ],
+      "title": "WeeklyReview",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ask_moodle",
+    "description": "Ask a natural language question about your Moodle data. Routes to the right data sources based on your question",
+    "inputSchema": {
+      "properties": {
+        "question": {
+          "title": "Question",
+          "type": "string"
+        }
+      },
+      "required": [
+        "question"
+      ],
+      "title": "ask_moodleArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "properties": {
+        "question": {
+          "title": "Question",
+          "type": "string"
+        },
+        "answer": {
+          "title": "Answer",
+          "type": "string"
+        },
+        "data_sources": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Data Sources",
+          "type": "array"
+        },
+        "relevant_items": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Relevant Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "question",
+        "answer",
+        "data_sources",
+        "relevant_items"
+      ],
+      "title": "MoodleAnswer",
+      "type": "object"
+    }
+  },
+  {
+    "name": "analyze_assignment",
+    "description": "Comprehensive analysis of an assignment: status, requirements, materials count, course progress, and deadline info",
+    "inputSchema": {
+      "properties": {
+        "assignid": {
+          "title": "Assignid",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "assignid"
+      ],
+      "title": "analyze_assignmentArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "RequirementItem": {
+          "properties": {
+            "requirement": {
+              "title": "Requirement",
+              "type": "string"
+            },
+            "category": {
+              "title": "Category",
+              "type": "string"
+            },
+            "priority": {
+              "title": "Priority",
+              "type": "string"
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          "required": [
+            "requirement",
+            "category",
+            "priority",
+            "source"
+          ],
+          "title": "RequirementItem",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "assignment_id": {
+          "title": "Assignment Id",
+          "type": "integer"
+        },
+        "assignment_name": {
+          "title": "Assignment Name",
+          "type": "string"
+        },
+        "course_name": {
+          "title": "Course Name",
+          "type": "string"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Status"
+        },
+        "submitted": {
+          "title": "Submitted",
+          "type": "boolean"
+        },
+        "graded": {
+          "title": "Graded",
+          "type": "boolean"
+        },
+        "duedate": {
+          "title": "Duedate",
+          "type": "integer"
+        },
+        "duedate_formatted": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Duedate Formatted"
+        },
+        "days_remaining": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Days Remaining"
+        },
+        "is_overdue": {
+          "title": "Is Overdue",
+          "type": "boolean"
+        },
+        "intro_length": {
+          "title": "Intro Length",
+          "type": "integer"
+        },
+        "has_intro": {
+          "title": "Has Intro",
+          "type": "boolean"
+        },
+        "requirements_count": {
+          "title": "Requirements Count",
+          "type": "integer"
+        },
+        "requirements": {
+          "items": {
+            "$ref": "#/$defs/RequirementItem"
+          },
+          "title": "Requirements",
+          "type": "array"
+        },
+        "relevant_materials_count": {
+          "title": "Relevant Materials Count",
+          "type": "integer"
+        },
+        "course_progress": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Course Progress"
+        },
+        "course_grade": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Course Grade"
+        }
+      },
+      "required": [
+        "assignment_id",
+        "assignment_name",
+        "course_name",
+        "status",
+        "submitted",
+        "graded",
+        "duedate",
+        "duedate_formatted",
+        "days_remaining",
+        "is_overdue",
+        "intro_length",
+        "has_intro",
+        "requirements_count",
+        "requirements",
+        "relevant_materials_count",
+        "course_progress",
+        "course_grade"
+      ],
+      "title": "AssignmentAnalysis",
+      "type": "object"
+    }
+  },
+  {
+    "name": "extract_assignment_requirements",
+    "description": "Extract and structure requirements, deliverables, constraints, and evaluation criteria from an assignment description",
+    "inputSchema": {
+      "properties": {
+        "assignid": {
+          "title": "Assignid",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "assignid"
+      ],
+      "title": "extract_assignment_requirementsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "RequirementItem": {
+          "properties": {
+            "requirement": {
+              "title": "Requirement",
+              "type": "string"
+            },
+            "category": {
+              "title": "Category",
+              "type": "string"
+            },
+            "priority": {
+              "title": "Priority",
+              "type": "string"
+            },
+            "source": {
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          "required": [
+            "requirement",
+            "category",
+            "priority",
+            "source"
+          ],
+          "title": "RequirementItem",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "assignment_id": {
+          "title": "Assignment Id",
+          "type": "integer"
+        },
+        "assignment_name": {
+          "title": "Assignment Name",
+          "type": "string"
+        },
+        "course_name": {
+          "title": "Course Name",
+          "type": "string"
+        },
+        "intro": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Intro"
+        },
+        "requirements": {
+          "items": {
+            "$ref": "#/$defs/RequirementItem"
+          },
+          "title": "Requirements",
+          "type": "array"
+        },
+        "deliverables": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Deliverables",
+          "type": "array"
+        },
+        "constraints": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Constraints",
+          "type": "array"
+        },
+        "evaluation_criteria": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evaluation Criteria",
+          "type": "array"
+        },
+        "deadlines": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Deadlines",
+          "type": "array"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "assignment_id",
+        "assignment_name",
+        "course_name",
+        "intro",
+        "requirements",
+        "deliverables",
+        "constraints",
+        "evaluation_criteria",
+        "deadlines",
+        "summary"
+      ],
+      "title": "AssignmentRequirements",
+      "type": "object"
+    }
+  },
+  {
+    "name": "find_relevant_materials",
+    "description": "Find course content and search results relevant to a specific assignment, ranked by relevance",
+    "inputSchema": {
+      "properties": {
+        "assignid": {
+          "title": "Assignid",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "assignid"
+      ],
+      "title": "find_relevant_materialsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "MaterialItem": {
+          "properties": {
+            "title": {
+              "title": "Title",
+              "type": "string"
+            },
+            "type": {
+              "title": "Type",
+              "type": "string"
+            },
+            "course_name": {
+              "title": "Course Name",
+              "type": "string"
+            },
+            "relevance_score": {
+              "title": "Relevance Score",
+              "type": "number"
+            },
+            "url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Url"
+            },
+            "description": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Description"
+            },
+            "section": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Section"
+            }
+          },
+          "required": [
+            "title",
+            "type",
+            "course_name",
+            "relevance_score",
+            "url",
+            "description",
+            "section"
+          ],
+          "title": "MaterialItem",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "assignment_id": {
+          "title": "Assignment Id",
+          "type": "integer"
+        },
+        "assignment_name": {
+          "title": "Assignment Name",
+          "type": "string"
+        },
+        "course_name": {
+          "title": "Course Name",
+          "type": "string"
+        },
+        "course_content_items": {
+          "items": {
+            "$ref": "#/$defs/MaterialItem"
+          },
+          "title": "Course Content Items",
+          "type": "array"
+        },
+        "search_results": {
+          "items": {
+            "$ref": "#/$defs/MaterialItem"
+          },
+          "title": "Search Results",
+          "type": "array"
+        },
+        "total_count": {
+          "title": "Total Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "assignment_id",
+        "assignment_name",
+        "course_name",
+        "course_content_items",
+        "search_results",
+        "total_count"
+      ],
+      "title": "RelevantMaterials",
+      "type": "object"
+    }
+  },
+  {
+    "name": "decompose_task",
+    "description": "Break down an assignment into subtasks with estimated effort, dependencies, and critical path",
+    "inputSchema": {
+      "properties": {
+        "assignid": {
+          "title": "Assignid",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "assignid"
+      ],
+      "title": "decompose_taskArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "SubTask": {
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "title": {
+              "title": "Title",
+              "type": "string"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "estimated_effort": {
+              "title": "Estimated Effort",
+              "type": "string"
+            },
+            "dependencies": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Dependencies",
+              "type": "array"
+            },
+            "category": {
+              "title": "Category",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "description",
+            "estimated_effort",
+            "dependencies",
+            "category"
+          ],
+          "title": "SubTask",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "assignment_id": {
+          "title": "Assignment Id",
+          "type": "integer"
+        },
+        "assignment_name": {
+          "title": "Assignment Name",
+          "type": "string"
+        },
+        "course_name": {
+          "title": "Course Name",
+          "type": "string"
+        },
+        "total_subtasks": {
+          "title": "Total Subtasks",
+          "type": "integer"
+        },
+        "subtasks": {
+          "items": {
+            "$ref": "#/$defs/SubTask"
+          },
+          "title": "Subtasks",
+          "type": "array"
+        },
+        "critical_path": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Critical Path",
+          "type": "array"
+        },
+        "estimated_total_effort": {
+          "title": "Estimated Total Effort",
+          "type": "string"
+        }
+      },
+      "required": [
+        "assignment_id",
+        "assignment_name",
+        "course_name",
+        "total_subtasks",
+        "subtasks",
+        "critical_path",
+        "estimated_total_effort"
+      ],
+      "title": "TaskDecomposition",
+      "type": "object"
+    }
+  },
+  {
+    "name": "create_implementation_plan",
+    "description": "Create a step-by-step implementation plan for completing an assignment, with timeline, resources, milestones, and risk factors",
+    "inputSchema": {
+      "properties": {
+        "assignid": {
+          "title": "Assignid",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "assignid"
+      ],
+      "title": "create_implementation_planArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "PlanStep": {
+          "properties": {
+            "step_number": {
+              "title": "Step Number",
+              "type": "integer"
+            },
+            "title": {
+              "title": "Title",
+              "type": "string"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            },
+            "subtask_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Subtask Ids",
+              "type": "array"
+            },
+            "estimated_duration": {
+              "title": "Estimated Duration",
+              "type": "string"
+            },
+            "resources": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Resources",
+              "type": "array"
+            }
+          },
+          "required": [
+            "step_number",
+            "title",
+            "description",
+            "subtask_ids",
+            "estimated_duration",
+            "resources"
+          ],
+          "title": "PlanStep",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "assignment_id": {
+          "title": "Assignment Id",
+          "type": "integer"
+        },
+        "assignment_name": {
+          "title": "Assignment Name",
+          "type": "string"
+        },
+        "course_name": {
+          "title": "Course Name",
+          "type": "string"
+        },
+        "duedate": {
+          "title": "Duedate",
+          "type": "integer"
+        },
+        "duedate_formatted": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Duedate Formatted"
+        },
+        "days_remaining": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Days Remaining"
+        },
+        "total_steps": {
+          "title": "Total Steps",
+          "type": "integer"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/PlanStep"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "milestones": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Milestones",
+          "type": "array"
+        },
+        "risk_factors": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Risk Factors",
+          "type": "array"
+        }
+      },
+      "required": [
+        "assignment_id",
+        "assignment_name",
+        "course_name",
+        "duedate",
+        "duedate_formatted",
+        "days_remaining",
+        "total_steps",
+        "steps",
+        "milestones",
+        "risk_factors"
+      ],
+      "title": "ImplementationPlan",
+      "type": "object"
+    }
+  }
+]
