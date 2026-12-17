@@ -1,12 +1,107 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "moodle-mcp",
-  "main": "server/index.js",
+  "main": "server/cloud.js",
   "compatibility_date": "2026-08-04",
   "durable_objects": {
-    "bindings": [{ "name": "MOODLE_AUTH", "class_name": "MoodleAuth" }]
+    "bindings": [
+      {
+        "name": "MOODLE_AUTH",
+        "class_name": "MoodleAuth"
+      },
+      {
+        "name": "COORDINATOR",
+        "class_name": "MoodleCoordinator"
+      }
+    ]
   },
   "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["MoodleAuth"] }
-  ]
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "MoodleAuth"
+      ]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": [
+        "MoodleCoordinator"
+      ]
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false
+    }
+  },
+  "vars": {
+    "LOG_METRICS": "true"
+  },
+  "build": {
+    "command": "node scripts/browser-assets.js"
+  },
+  "assets": {
+    "directory": "./dist/assets",
+    "binding": "ASSETS"
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "browser": {
+    "binding": "BROWSER"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "CACHE",
+      "id": "REPLACE_WITH_KV_NAMESPACE_ID"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "moodle-mcp-db",
+      "migrations_dir": "migrations",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "DOCUMENTS",
+      "bucket_name": "moodle-mcp-documents"
+    }
+  ],
+  "vectorize": [
+    {
+      "binding": "VECTORS",
+      "index_name": "moodle-mcp-materials"
+    },
+    {
+      "binding": "VECTORIZE",
+      "index_name": "moodle-mcp-materials"
+    }
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "JOBS",
+        "queue": "moodle-mcp-sync"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "moodle-mcp-sync",
+        "max_batch_size": 1,
+        "max_batch_timeout": 5,
+        "max_concurrency": 1,
+        "max_retries": 3
+      }
+    ]
+  },
+  "triggers": {
+    "crons": [
+      "*/15 * * * *"
+    ]
+  }
 }

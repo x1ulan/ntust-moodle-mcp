@@ -1,3 +1,4 @@
+import { searchIndex } from './library.js'
 import { calendar } from './time.js'
 import { activityTools, enrich, plain, publicUrl } from './activities.js'
 import { arrayParams } from './moodle.js'
@@ -46,7 +47,8 @@ const privateContentFields = [
   'filepath', 'timecreated', 'timemodified', 'sortorder', 'isexternalfile',
   'repositorytype', 'userid', 'author', 'license', 'mimetype',
 ]
-export function courseTools({ api }, now, time = calendar()) {
+export function courseTools(moodle, now, time = calendar()) {
+  const { api } = moodle
   const { isoTime } = time
   async function userId() {
     return (await api('core_webservice_get_site_info')).userid
@@ -160,16 +162,19 @@ export function courseTools({ api }, now, time = calendar()) {
   async function search_course_materials(query) {
     const needle = normalize(query)
     if (!needle) return []
-    const results = []
-    for (const course of await get_my_courses()) {
-      for (const section of await bestEffort(() => get_course_content(course.id), [])) {
-        for (const module of section.modules) {
+    const courses = await get_my_courses()
+    const results = moodle.env?.DB ? await bestEffort(() => searchIndex(moodle, query, courses), []) : []
+    for (const course of courses) {
+      const content = moodle.env?.DB ? rawCourse : get_course_content
+      for (const section of await bestEffort(() => content(course.id), [])) {
+        for (const module of section.modules ?? []) {
+          if (module.uservisible === false || section.uservisible === false) continue
           const words = [module.name, module.description, section.name, section.summary, ...(module.contents ?? []).map(file => file?.filename)]
           const text = normalize(words.join(' '))
           const terms = needle.match(/chapter \d+|[^\s]+/g)
           if (terms.every(term => term.startsWith('chapter ') ? text.split(/(?=chapter )/).some(part =>
             part.match(/^chapter \d+/)?.[0] === term) : text.includes(term))) {
-            results.push({ title: module.name || '', url: module.url || '', content: section.name || '', course_name: course.fullname })
+            results.push({ title: module.name || '', url: publicUrl(module.url) || '', content: section.name || '', course_name: course.fullname })
           }
         }
       }

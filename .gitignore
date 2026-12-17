@@ -5,3 +5,6 @@ node_modules/
 .env*
 dist/
 output/
+
+.DS_Store
+wrangler.production.jsonc
