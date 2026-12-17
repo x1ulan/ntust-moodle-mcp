@@ -1,3 +1,4 @@
+import { calendar } from './time.js'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
@@ -5,7 +6,6 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { timingSafeEqual } from 'hono/utils/buffer'
 import { courseTools } from './courses.js'
-import { downloadLink, registerDownloads } from './downloads.js'
 import { fileTools } from './files.js'
 import { createMoodleClient } from './moodle.js'
 import { overviewTools } from './overview.js'
@@ -48,7 +48,6 @@ function toolResult(definition, result) {
 
 export function createApp({ fetcher = (...args) => fetch(...args), clock = () => Date.now() } = {}) {
   const app = new Hono()
-  registerDownloads(app, { fetcher, clock })
 
   app.use('/mcp', async (c, next) => {
     const origin = c.req.header('origin')
@@ -67,36 +66,10 @@ export function createApp({ fetcher = (...args) => fetch(...args), clock = () =>
   })
 
   app.post('/mcp', bodyLimit({ maxSize: 256 * 1024 }), async c => {
-    const server = new Server({ name: 'moodle-mcp', version: '0.3.0' }, { capabilities: { tools: {} } })
-    const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })
-    server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: toolList }))
-    server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
-      const { name, arguments: input = {} } = params
-      const definition = definitions.get(name)
-      if (!definition) return toolError(`Unknown tool: ${name}`)
-      try {
-        const args = argumentValues(definition, input)
-        const requestSignal = AbortSignal.any([c.req.raw.signal, signal])
-        const moodle = createMoodleClient(c.env, fetcher, requestSignal)
-        const now = Math.floor(clock() / 1000)
-        const courses = courseTools(moodle, now)
-        const url = c.env.MOODLE_FILE_READER_URL
-        const secret = c.env.MOODLE_FILE_READER_TOKEN
-        const { selectFile, ...readers } = fileTools(moodle, courses.rawCourse, url && secret ? { url, secret } : null)
-        const tools = {
-          ...courses, ...overviewTools(courses, now), ...planningTools(courses, now),
-          ...readers,
-          async get_course_file_download(courseid, moduleid, filename, filepath) {
-            const file = await selectFile(courseid, moduleid, filename, filepath)
-            return downloadLink(c, file, courseid, now)
-          },
-        }
-        return toolResult(definition, await tools[name](...args))
-      } catch (error) {
-        return toolError(error.message)
-      }
+    const server = createServer({
+      env: c.env, fetcher, clock, request: c.req.raw,
     })
-
+    const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })
     try {
       await server.connect(transport)
       return await transport.handleRequest(c.req.raw)
@@ -107,4 +80,32 @@ export function createApp({ fetcher = (...args) => fetch(...args), clock = () =>
 
   app.all('/mcp', c => c.body(null, 405, { Allow: 'POST' }))
   return app
+}
+
+export function createServer({ env, fetcher = fetch, clock = Date.now, request, renderPages }) {
+  const server = new Server({ name: 'moodle-mcp', version: '0.3.0' }, { capabilities: { tools: {} } })
+  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: toolList }))
+  server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
+    const { name, arguments: input = {} } = params
+    const definition = definitions.get(name)
+    if (!definition) return toolError(`Unknown tool: ${name}`)
+    try {
+      const args = argumentValues(definition, input)
+      const requestSignal = request ? AbortSignal.any([request.signal, signal]) : signal
+      const moodle = createMoodleClient(env, fetcher, requestSignal)
+      const now = Math.floor(clock() / 1000)
+      const courses = courseTools(moodle, now, calendar(env.MOODLE_MCP_TIMEZONE))
+      const url = env.MOODLE_FILE_READER_URL
+      const secret = env.MOODLE_FILE_READER_TOKEN
+      const readers = fileTools(moodle, courses.rawCourse, url && secret ? { url, secret } : null, renderPages)
+      const tools = {
+        ...courses, ...overviewTools(courses, now), ...planningTools(courses, now),
+        ...readers,
+      }
+      return toolResult(definition, await tools[name](...args))
+    } catch (error) {
+      return toolError(error.message)
+    }
+  })
+  return server
 }

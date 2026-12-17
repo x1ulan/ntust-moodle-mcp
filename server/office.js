@@ -28,6 +28,16 @@ function archive(data, folder) {
 function paragraph(node) {
   const visit = child => {
     const tag = child.name?.split(':').at(-1)
+    if (child.name?.startsWith('m:')) {
+      const part = name => children(first(child, name)).map(visit).join('')
+      if (tag === 'nary') {
+        const symbol = attribute(first(first(child, 'naryPr'), 'chr'), 'val') ?? '∫'
+        return symbol + part('sub').replace(/^(.+)$/, '_$1') + part('sup').replace(/^(.+)$/, '^$1') + ' ' + part('e')
+      }
+      if (tag === 'f') return part('num') + '/' + part('den')
+      if (tag === 'rad') return '√(' + part('e') + ')'
+      if (tag === 'sup' || tag === 'sub') return (tag === 'sup' ? '^' : '_') + children(child).map(visit).join('')
+    }
     if (tag === 't') return content(child)
     if (tag === 'tab') return '\t'
     if (tag === 'br') return '\n'
@@ -106,4 +116,44 @@ export function openPptx(data) {
       return lines.join('\n')
     },
   }
+}
+
+export function readWorkbook(data) {
+  const xml = archive(data, 'xl')
+  const path = 'xl/workbook.xml'
+  const workbook = xml(path)
+  if (!workbook) throw new Error('Missing Excel workbook')
+  const links = relationships(xml, path)
+  const strings = named(xml('xl/sharedStrings.xml'), 'si').map(content)
+  const styles = xml('xl/styles.xml')
+  const dateFormats = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47])
+  for (const format of named(styles, 'numFmt')) {
+    if (/[ydhs]/i.test(format.attribs.formatCode)) dateFormats.add(Number(format.attribs.numFmtId))
+  }
+  const dateStyles = children(named(styles, 'cellXfs')[0], 'xf').map(style => dateFormats.has(Number(style.attribs.numFmtId)))
+  const epoch = /^(1|true)$/.test(named(workbook, 'workbookPr')[0]?.attribs.date1904)
+    ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30)
+  function cellText(cell) {
+    const { t, s } = cell.attribs
+    if (t === 'inlineStr') return content(cell)
+    const node = first(cell, 'v')
+    const value = node && content(node)
+    if (!value) return ''
+    if (t === 's') return strings[Number(value)] ?? ''
+    if (t === 'b') return value === '1' ? 'TRUE' : 'FALSE'
+    if (dateStyles[s]) return new Date(epoch + Math.round(Number(value) * 86400000)).toISOString().slice(0, 19).replace('T', ' ')
+    return value
+  }
+  const lines = []
+  for (const sheet of named(workbook, 'sheet')) {
+    const link = links.get(sheet.attribs['r:id'])
+    if (!link) continue
+    lines.push('## Sheet: ' + sheet.attribs.name)
+    for (const row of named(xml(link.path), 'row')) {
+      const cells = children(row, 'c').map(cellText)
+      while (cells.length && !cells.at(-1)) cells.pop()
+      if (cells.length) lines.push(cells.join(' | '))
+    }
+  }
+  return lines.join('\n')
 }

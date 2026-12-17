@@ -54,7 +54,6 @@ export async function readImage(data) {
   const { Jimp } = await import('jimp')
   let picture
   if (format === 'webp') {
-    const { decodeWebp } = await import('./webp.js')
     const decoded = await decodeWebp(data)
     picture = new Jimp({ width: decoded.width, height: decoded.height, data: Buffer.from(decoded.data) })
   } else {
@@ -72,4 +71,15 @@ export async function readImage(data) {
     }
     picture.scale(0.75)
   }
+}
+
+async function decodeWebp(data) {
+  if (globalThis.navigator?.userAgent === 'Cloudflare-Workers') {
+    return (await import('./webp.js')).decodeWebp(data)
+  }
+  const { readFile } = await import('node:fs/promises')
+  const { default: decode, init } = await import('@jsquash/webp/decode.js')
+  const bytes = await readFile(new URL(import.meta.resolve('@jsquash/webp/codec/dec/webp_dec.wasm')))
+  await init(await WebAssembly.compile(bytes))
+  return decode(data)
 }

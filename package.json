@@ -7,6 +7,7 @@
     "node": ">=22.19.0"
   },
   "scripts": {
+    "stdio": "node scripts/stdio.js",
     "start": "wrangler dev",
     "test": "node --test tests/*.test.js",
     "deploy": "wrangler deploy",
@@ -17,12 +18,15 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
+    "@js-temporal/polyfill": "^0.5.1",
     "@jsquash/webp": "^1.5.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@napi-rs/canvas": "^1.2.1",
     "fflate": "^0.8.4",
     "hono": "^4.0.0",
     "htmlparser2": "^12.0.0",
     "jimp": "^2.3.0",
+    "pdfjs-dist": "^6.5.438",
     "tough-cookie": "^6.1.1",
     "unpdf": "^3.1.0"
   },

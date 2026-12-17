@@ -33,12 +33,12 @@ const env = { MCP_ACCESS_TOKEN: 'private-access', MOODLE_URL: endpoint, MOODLE_T
 const readerUrl = 'https://reader.example.test/read'
 const readerEnv = { ...env, MOODLE_FILE_READER_URL: readerUrl, MOODLE_FILE_READER_TOKEN: 'reader-secret' }
 
-function fixture({ extraFiles = [], time = () => now } = {}) {
+function fixture({ extraFiles = [] } = {}) {
   const courseFiles = new Map([...files, ...extraFiles])
   const reader = createFileReader(readerEnv.MOODLE_FILE_READER_TOKEN)
   const calls = []
   const app = createApp({
-    clock: () => time() * 1000,
+    clock: () => now * 1000,
     async fetcher(url, options) {
       assert.equal(options.method, 'POST')
       assert.equal(options.redirect, 'manual')
@@ -68,12 +68,19 @@ function fixture({ extraFiles = [], time = () => now } = {}) {
           lastattempt: { teamsubmission: { status: 'submitted' }, submission: { status: 'new' }, extensionduedate: null, graded: true },
         })
         case 'core_calendar_get_calendar_upcoming_view': return Response.json({ events: [{ id: 2, name: 'Lab', url: '', formattedtime: 'Friday', description: '', popupname: '' }] })
+        case 'mod_quiz_get_quizzes_by_courses': return Response.json({ quizzes: [{
+          coursemodule: 10, course: 1, id: 99, name: 'Final', intro: '<p>期末考</p>', timelimit: 3600,
+        }] })
+        case 'mod_quiz_get_quiz_access_information': return Response.json({ accessrules: ['<b>One attempt</b>'] })
+        case 'mod_quiz_get_user_attempts': return Response.json({ attempts: [{ attempt: 1, state: 'finished' }] })
+        case 'mod_quiz_get_user_best_grade': return Response.json({ hasgrade: true, grade: 92 })
+        case 'mod_folder_get_folders_by_courses': return Response.json({ folders: [{ coursemodule: 9, intro: '<p>Notes</p>' }] })
         case 'core_course_get_contents': return Response.json([{ section: 1, name: 'Distributed systems', modules: [{
           id: 9, name: 'Lecture notes', modname: 'folder', contents: [...courseFiles, ['foreign.txt'], ['redirect.txt']].map(([filename, data]) => ({
             type: 'file', filename, filesize: data?.length ?? 0, filepath: '/', timemodified: now - 100,
             fileurl: `https://${filename === 'foreign.txt' ? 'outside' : 'moodle'}.example.test/webservice/pluginfile.php/42/${filename}?wstoken=hidden`,
           })),
-        }] }])
+        }, { id: 10, name: 'Final', modname: 'quiz' }] }])
         case 'gradereport_overview_get_course_grades': return Response.json({ grades: [{ courseid: 1, grade: 'A' }] })
         case 'gradereport_user_get_grade_items': return Response.json({ usergrades: [{ gradeitems: [{ itemname: 'Course total', gradeformatted: 'A' }] }] })
         case 'core_completion_get_course_completion_status': return Response.json({ status: [{ complete: true }, { complete: false }] })
@@ -173,7 +180,9 @@ test('reads UTF-8 and Big5, Office documents, PDF pages, and images', async () =
 
 test('strips Moodle tokens from content and refuses file redirects and foreign hosts', async () => {
   const { call, calls } = fixture()
-  assert.doesNotMatch(JSON.stringify(await call('get_course_content', { courseid: 1 })), /wstoken|hidden/)
+  for (const name of ['get_course_content', 'list_course_files']) {
+    assert.doesNotMatch(JSON.stringify(await call(name, { courseid: 1 })), /wstoken|hidden/)
+  }
   for (const [name, message] of [['foreign.txt', /Only this Moodle site/], ['redirect.txt', /HTTP 302/]]) {
     const result = await call('read_course_file', { courseid: 1, moduleid: 9, filename: name })
     assert.equal(result.isError, true)
@@ -182,38 +191,46 @@ test('strips Moodle tokens from content and refuses file redirects and foreign h
   assert.equal(calls.some(path => path.endsWith('foreign.txt')), false)
 })
 
-test('streams the complete original over 25 MiB and rejects tampered or expired download links', async () => {
-  const original = simplePdf(26 * 1024 * 1024)
-  let time = now
-  const { app, call, calls } = fixture({ extraFiles: [['large.pdf', original]], time: () => time })
-  const args = { courseid: 1, moduleid: 9, filename: 'large.pdf' }
-  const link = (await call('get_course_file_download', args)).structuredContent
-  assert.equal(link.filesize, original.length)
-  assert.equal(calls.some(path => path.endsWith('/large.pdf')), false)
-  assert.doesNotMatch(link.url, /moodle-secret|private-access/)
-  const url = new URL(link.url)
-  const signature = url.searchParams.get('signature')
-  url.searchParams.set('signature', (signature[0] === 'a' ? 'b' : 'a') + signature.slice(1))
-  assert.equal((await app.request(url.href, {}, env)).status, 403)
-  const response = await app.request(link.url, {}, env)
-  assert.equal(response.status, 200)
-  assert.match(response.headers.get('content-disposition'), /attachment; filename="large.pdf"/)
-  assert.equal(response.headers.get('cache-control'), 'private, no-store')
-  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), original)
-  time += 300
-  assert.equal((await app.request(link.url, {}, env)).status, 403)
+test('enforces the 25 MiB limit before fetching or rendering a PDF', async () => {
+  const { call, calls } = fixture({ extraFiles: [['large.pdf', { length: 25 * 1024 * 1024 + 1 }]] })
+  for (const as_images of [false, true]) {
+    const result = await call('read_course_file', { courseid: 1, moduleid: 9, filename: 'large.pdf', as_images }, readerEnv)
+    assert.equal(result.isError, true)
+    assert.match(result.content[0].text, /25 MiB/)
+  }
+  assert.ok(!calls.some(path => path.endsWith('large.pdf') || path === 'file-reader'))
 })
 
-test('sends a large original to the configured reader and returns only the selected page', async () => {
-  const original = simplePdf(26 * 1024 * 1024)
-  const { call, calls } = fixture({ extraFiles: [['large.pdf', original]] })
-  const args = { courseid: 1, moduleid: 9, filename: 'large.pdf', pages: '1' }
-  const unconfigured = await call('read_course_file', args)
-  assert.equal(unconfigured.isError, true)
-  assert.match(unconfigured.content[0].text, /get_course_file_download/)
-  const extracted = await call('read_course_file', args, readerEnv)
-  assert.notEqual(extracted.isError, true, extracted.content[0].text)
-  assert.match(extracted.content[0].text, /Showing pages 1 of 1/)
-  assert.match(extracted.content[0].text, /Moodle PDF sample/)
-  assert.equal(calls.filter(path => path === 'file-reader').length, 1)
+test('renders a selected PDF page through the Hono reader', async () => {
+  const { call } = fixture()
+  const result = await call('read_course_file', { courseid: 1, moduleid: 9, filename: 'sample.pdf', pages: '1', as_images: true }, readerEnv)
+  assert.equal(result.content[1]?.mimeType, 'image/jpeg', result.content[0].text)
+  assert.match(result.content[1].data, /^\/9j\//)
+})
+
+test('looks up hidden quiz instructions, rules, attempts and grades in Chinese queries', async () => {
+  const { call } = fixture()
+  const details = (await call('get_activity_details', { courseid: 1, moduleid: 10 })).structuredContent
+  assert.equal(details.description, '期末考')
+  assert.deepEqual(details.quiz.access_rules, ['One attempt'])
+  assert.equal(details.quiz.timelimit_minutes, 60)
+  assert.equal(details.quiz.attempts[0].state, 'finished')
+  assert.equal(details.quiz.best_grade, 92)
+  const answer = (await call('ask_moodle', { question: '期末考' })).structuredContent
+  assert.equal(answer.relevant_items[0].data.description, '期末考')
+})
+
+test('reads worksheets, HTML and subtitles', async () => {
+  const workbook = zipSync({
+    'xl/workbook.xml': strToU8('<workbook><sheets><sheet name="分數" r:id="r1"/></sheets></workbook>'),
+    'xl/_rels/workbook.xml.rels': strToU8('<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>'),
+    'xl/worksheets/sheet1.xml': strToU8('<worksheet><row><c t="inlineStr"><is><t>HW</t></is></c><c><v>90</v></c></row></worksheet>'),
+  })
+  const { call } = fixture({ extraFiles: [
+    ['scores.xlsx', workbook], ['lab.html', strToU8('<script>bad()</script><p>Lab</p>')], ['lesson.srt', strToU8('積分')],
+  ] })
+  const read = async filename => (await call('read_course_file', { courseid: 1, moduleid: 9, filename })).content[0].text
+  assert.match(await read('scores.xlsx'), /分數\nHW \| 90/)
+  assert.doesNotMatch(await read('lab.html'), /bad\(\)/)
+  assert.match(await read('lesson.srt'), /積分/)
 })

@@ -1,27 +1,36 @@
-import { DAY, bestEffort, isoTime } from './courses.js'
+import { plain, publicUrl } from './activities.js'
+import { DAY, bestEffort, normalize } from './courses.js'
 import { MoodleError } from './moodle.js'
 
 const categories = {
-  format: 'format length words pages font size spacing margin apa mla chicago harvard docx pdf pptx zip формат обсяг сторінк шрифт'.split(' '),
-  evaluation: 'grade score rubric criteria evaluat assess mark weight percent point bonus penalty оцінк бал критер штра'.split(' '),
-  deadline: ['deadline', 'due', 'submit by', 'no later than', 'before', 'дедлайн', 'до', 'не пізніш'],
+  format: '格式 字數 頁數 字型 format length words pages font size spacing margin apa mla chicago harvard docx pdf pptx zip формат обсяг сторінк шрифт'.split(' '),
+  evaluation: '評分 配分 評量 比例 grade score rubric criteria evaluat assess mark weight percent point bonus penalty оцінк бал критер штра'.split(' '),
+  deadline: ['截止', '期限', '繳交時間', 'deadline', 'due', 'submit by', 'no later than', 'before', 'дедлайн', 'до', 'не пізніш'],
   deliverable: 'submit write create develop design implement build prepare present report essay paper project portfolio зда напиш створ розроб підготув звіт'.split(' '),
-  constraint: ['must', 'should', 'required', 'mandatory', 'must not', 'do not', 'cannot', 'limit', 'maximum',
+  constraint: ['不得', '禁止', '限制', '至少', '最多', 'must', 'should', 'required', 'mandatory', 'must not', 'do not', 'cannot', 'limit', 'maximum',
     'minimum', 'at least', 'no more than', "обов’язк", "обов'язк", 'необхід', 'заборон', 'ліміт', 'максимум', 'мінімум'],
 }
 const contains = (text, keywords) => keywords.some(word => text.includes(word))
 const clean = (text = '') => text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 const stopWords = new Set('the a an and or but in on at to for of with by from is are was were be been being have has had do does did will would could should may might shall can this that these those it its not no lab hw homework task assignment project work exercise lesson лаб практ завдання робота'.split(' '))
-const words = text => (text.toLowerCase().match(/[a-zа-яієїґ]{3,}/g) ?? [])
+const words = text => (text.toLowerCase().match(/[a-zа-яієїґ]{3,}|[\u3400-\u9fff]{2,}/g) ?? [])
 const score = (text, keys) => keys.filter(word => text.toLowerCase().includes(word)).length / Math.max(keys.length, 1)
 
+function classify(text) {
+  if (/^(繳交期限|截止|deadline|due date)/.test(text)) return 'deadline'
+  if (/^(檔案格式|格式|format)/.test(text)) return 'format'
+  if (/嚴禁|禁止|不得|抄襲|plagiar/.test(text)) return 'constraint'
+  if (/\d+\s*[%％]|佔分|占分|評分|配分|\d+\s*pts/.test(text)) return 'evaluation'
+  return Object.keys(categories).find(key => contains(text, categories[key])) ?? 'deliverable'
+}
+
 function requirements(intro) {
-  return clean(intro ?? '').split(/(?<=[.!?])\s+/).filter(text => text.length >= 5).map(requirement => {
+  return (intro ?? '').split(/(?<=[.!?])\s+|[。！？；\n]+/).map(text => text.trim()).filter(text => text.length >= 2).map(requirement => {
     const lower = requirement.toLowerCase()
-    const category = Object.keys(categories).find(key => contains(lower, categories[key])) ?? 'deliverable'
+    const category = classify(lower)
     let priority = 'optional'
-    if (contains(lower, ['must', 'required', 'mandatory', "обов'язк"])) priority = 'must'
-    else if (contains(lower, ['should', 'recommend', 'бажано'])) priority = 'should'
+    if (contains(lower, ['嚴禁', '僅接受', '必須', '務必', '不得', '須', 'must', 'required', 'mandatory', "обов'язк"])) priority = 'must'
+    else if (contains(lower, ['建議', '應', 'should', 'recommend', 'бажано'])) priority = 'should'
     return { requirement, category, priority, source: 'intro' }
   })
 }
@@ -33,7 +42,7 @@ export function planningTools(tools, now) {
     return item
   }
   const title = item => ({ assignment_id: item.id, assignment_name: item.name, course_name: item.coursename })
-  const formattedDue = item => item.duedate > 0 ? isoTime(item.duedate) : null
+  const formattedDue = item => item.duedate > 0 ? tools.time.isoTime(item.duedate) : null
   const remaining = item => item.duedate > 0 ? Math.floor((item.duedate - now) / DAY) : null
   const sections = item => bestEffort(() => tools.get_course_content(item.courseid), [])
   function extract(item) {
@@ -45,7 +54,7 @@ export function planningTools(tools, now) {
     const evaluation_criteria = select('evaluation')
     const deadlines = select('deadline')
     if (item.duedate > 0) deadlines.push(`Official due date: ${formattedDue(item)}`)
-    if (!deliverables.length && intro) deliverables.push('Complete the assignment as described')
+    if (!deliverables.length && intro) deliverables.push(item.name)
     const counts = Object.entries({ Deliverables: deliverables, Constraints: constraints, 'Evaluation criteria': evaluation_criteria, Deadlines: deadlines })
       .filter(([, entries]) => entries.length).map(([name, entries]) => `${name}: ${entries.length}`)
     const summary = `Assignment '${item.name}' in ${item.coursename}` + (counts.length ? ` — ${counts.join(', ')}` : '')
@@ -64,7 +73,7 @@ export function planningTools(tools, now) {
     return {
       ...title(item), status: status?.submission_status ?? null, submitted: status?.submitted ?? false, graded: status?.graded ?? false,
       duedate: item.duedate, duedate_formatted: formattedDue(item), days_remaining: remaining(item),
-      is_overdue: item.duedate > 0 && item.duedate < now && !status?.submitted,
+      is_overdue: !item.grade_only && item.duedate > 0 && item.duedate < now && !status?.submitted,
       intro_length: [...(item.intro ?? '')].length, has_intro: Boolean(item.intro?.trim()),
       requirements_count: reqs.length, requirements: reqs.slice(0, 10),
       relevant_materials_count: modules.filter(module => module.contents?.length || module.url).length,
@@ -76,18 +85,48 @@ export function planningTools(tools, now) {
     const item = await assignment(id, 'find_relevant_materials')
     const keys = words(item.name).filter(word => !stopWords.has(word))
     const all = item.intro ? [...new Set([...keys, ...words(clean(item.intro)).slice(0, 20)])] : keys
-    const content = []
-    for (const section of await sections(item)) {
-      for (const module of section.modules) {
-        const matches = [`${section.name} ${module.name}`, ...(module.contents ?? []).map(file => file.filename || '')]
-        const relevance = Math.max(...matches.map(text => score(text, all)))
-        if (relevance > 0 || !all.length) content.push({
-          title: module.name || section.name, type: module.modname ?? 'unknown', course_name: item.coursename,
-          relevance_score: Number(relevance.toFixed(2)), url: module.url ?? null, description: null, section: section.name,
+    const raw = await bestEffort(() => tools.rawCourse(item.courseid), [])
+    const home = raw.findIndex(section => section.modules?.some(m =>
+      m.modname === 'assign' && (m.instance === id || m.id === item.cmid)))
+    const types = new Set(['resource', 'url', 'page', 'folder', 'book', 'imscp', 'label'])
+    const siblings = raw[home]?.modules ?? []
+    const nearby = home > 0 && (siblings.filter(m => m.modname === 'assign').length < 3 ||
+      siblings.some(m => types.has(m.modname) && m.modname !== 'label'))
+    const content = item.attachments.map(filename => ({
+      title: filename, type: 'attachment', course_name: item.coursename, relevance_score: 1,
+      url: publicUrl(siblings.find(m => m.id === item.cmid)?.url) ?? null,
+      description: 'read_course_file(' + JSON.stringify({ courseid: item.courseid, moduleid: item.cmid, filename }) + ')',
+      section: raw[home]?.name ?? null, reason: 'attached to the assignment',
+    }))
+    for (const [index, section] of raw.entries()) {
+      for (const module of section.modules ?? []) {
+        if (!types.has(module.modname) || module.uservisible === false) continue
+        const description = plain(module.description)
+        const text = normalize([section.name, module.name, description, ...(module.contents ?? []).map(f => f.filename)].join(' '))
+        const shared = all.filter(word => text.includes(word))
+        const reasons = []
+        let proximity = 0
+        if (nearby && index > 0) {
+          const distance = home - index
+          if (distance >= 0 && distance <= 3) {
+            proximity = 1 / (distance + 1)
+            reasons.push(distance ? distance + ' section(s) before the assignment' : 'in the same section as the assignment')
+          } else if (distance === -1) {
+            proximity = 0.125
+            reasons.push('in the section after the assignment')
+          }
+        }
+        if (shared.length) reasons.push('shares: ' + shared.slice(0, 5).join(', '))
+        if (!reasons.length || (module.modname === 'label' && !shared.length)) continue
+        const relevance = nearby ? 0.6 * proximity + 0.4 * score(text, all) : score(text, all)
+        content.push({
+          title: module.name || section.name, type: module.modname, course_name: item.coursename,
+          relevance_score: Number(relevance.toFixed(2)), url: publicUrl(module.url) ?? null, description,
+          section: section.name, reason: reasons.join('; '),
         })
       }
     }
-    const course_content_items = content.sort((a, b) => b.relevance_score - a.relevance_score).slice(0, 20)
+    const course_content_items = content.sort((a, b) => b.relevance_score - a.relevance_score).slice(0, 10)
     const results = keys.length ? await bestEffort(() => tools.search_course_materials(keys.slice(0, 5).join(' ')), []) : []
     const search_results = results.slice(0, 10).map(result => ({
       title: result.title, type: 'search_result', course_name: result.course_name || item.coursename,
@@ -98,7 +137,9 @@ export function planningTools(tools, now) {
   }
   async function decompose_task(id) {
     const item = await assignment(id, 'decompose_task')
-    const { deliverables } = extract(item)
+    const { deliverables, evaluation_criteria } = extract(item)
+    const parts = evaluation_criteria.filter(text => /^第.+部分|[\d]+[%％]|\d+ (points|pts)/i.test(text))
+    const work = parts.length > 1 ? parts : deliverables
     const names = (await sections(item)).map(section => section.name).filter(Boolean)
     const subtasks = []
     function add(title, description, estimated_effort, dependencies, category) {
@@ -110,9 +151,9 @@ export function planningTools(tools, now) {
     const materials = names.length ? add('Review course materials', `Study relevant course sections: ${names.slice(0, 5).join(', ')}. Take notes on key concepts related to the assignment.`, 'medium', [understand], 'research') : null
     const plan = add('Create a work plan', 'Outline the structure and approach for completing the assignment. Define milestones and allocate time.', 'low', [understand], 'review')
     let dependencies = materials ? [plan, materials] : [plan]
-    for (const deliverable of deliverables.slice(0, 5)) {
+    for (const deliverable of work.slice(0, 10)) {
       const short = deliverable.length > 60 ? deliverable.slice(0, 60) + '...' : deliverable
-      dependencies = [add(`Complete: ${short}`, `Work on deliverable: ${deliverable}. Follow the format and quality requirements specified in the assignment.`, 'high', dependencies, 'writing')]
+      dependencies = [add((work === parts ? 'Work on: ' : 'Complete: ') + short, `Work on deliverable: ${deliverable}. Follow the format and quality requirements specified in the assignment.`, 'high', dependencies, 'writing')]
     }
     const review = add('Review and refine', 'Review all deliverables against the requirements and constraints. Check for completeness and quality.', 'medium', dependencies, 'review')
     add('Submit the assignment', `Prepare final submission and upload to Moodle before the deadline. Assignment ID: ${id}`, 'low', [review], 'submission')
@@ -154,7 +195,7 @@ export function planningTools(tools, now) {
     const risk_factors = []
     if (days !== null) {
       if (days < 0) risk_factors.push(`Assignment is overdue by ${Math.abs(days)} day(s)`)
-      else if (days <= 1) risk_factors.push('Very tight deadline — less than 1 day remaining')
+      else if (days === 0) risk_factors.push('Very tight deadline — less than 1 day remaining')
       else if (days <= 3) risk_factors.push('Short deadline — prioritize critical path tasks')
     }
     if ((item.intro?.length ?? 0) < 50) risk_factors.push('Assignment description is minimal — clarify requirements with instructor')

@@ -93,7 +93,7 @@
   },
   {
     "name": "read_course_file",
-    "description": "Read a course file's contents: text from PDF, .docx, .pptx, plain text and source code; images as images.\n\n    Use list_course_files to find moduleid and filename; pass filepath when a folder has\n    duplicate names. For PDFs and slides, pages selects pages or slides (\"3\", \"2-5\", \"1,4,7-\",\n    1-based). For other text, offset is the character to start from. max_chars caps the\n    text returned (default 60000, at most 140000); the header says how to get the rest.\n    Nothing is saved to disk. Scanned PDFs have no text to extract. Limit 25 MiB per file.\n    ",
+    "description": "Read a course file's contents: text from PDF, .docx, .pptx, .xlsx, .xlsm, HTML, subtitles, plain text and source code; images as images.\n\n    Use list_course_files to find moduleid and filename; pass filepath when a folder has\n    duplicate names. For PDFs and slides, pages selects pages or slides (\"3\", \"2-5\", \"1,4,7-\",\n    1-based). For other text, offset is the character to start from. max_chars caps the\n    text returned (default 60000, at most 140000); the header says how to get the rest.\n    Nothing is saved to disk. Scanned PDFs have no text to extract. Limit 25 MiB per file.\n    Set as_images=true for up to five PDF pages as JPEG images.",
     "inputSchema": {
       "properties": {
         "courseid": {
@@ -149,6 +149,10 @@
           "default": 60000,
           "title": "Max Chars",
           "type": "integer"
+        },
+        "as_images": {
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [
@@ -157,80 +161,6 @@
       ],
       "title": "read_course_fileArguments",
       "type": "object"
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "openWorldHint": true
-    }
-  },
-  {
-    "name": "get_course_file_download",
-    "description": "Create a five-minute link to download the original course file (up to 512 MiB). Use list_course_files to find the module ID, filename, and folder. Anyone with the link can retrieve this file before it expires. Use read_course_file when you need the document text or image in this conversation.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "courseid": {
-          "title": "Courseid",
-          "type": "integer"
-        },
-        "moduleid": {
-          "title": "Moduleid",
-          "type": "integer"
-        },
-        "filename": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Filename"
-        },
-        "filepath": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Filepath"
-        }
-      },
-      "required": [
-        "courseid",
-        "moduleid"
-      ]
-    },
-    "outputSchema": {
-      "type": "object",
-      "properties": {
-        "url": {
-          "type": "string",
-          "format": "uri"
-        },
-        "filename": {
-          "type": "string"
-        },
-        "filesize": {
-          "type": "integer"
-        },
-        "expires_at": {
-          "type": "string",
-          "format": "date-time"
-        }
-      },
-      "required": [
-        "url",
-        "filename",
-        "filesize",
-        "expires_at"
-      ]
     },
     "annotations": {
       "readOnlyHint": true,
@@ -441,6 +371,24 @@
                 }
               ],
               "title": "Contents"
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "restrictions": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "dates": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
             }
           },
           "required": [
@@ -477,6 +425,12 @@
               },
               "title": "Modules",
               "type": "array"
+            },
+            "summary": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -504,6 +458,106 @@
       ],
       "title": "get_course_contentOutput",
       "type": "object"
+    }
+  },
+  {
+    "name": "get_activity_details",
+    "description": "Full activity instructions, dates, attachments and restrictions, including quiz rules, attempts and best grade.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "courseid": {
+          "type": "integer"
+        },
+        "moduleid": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "courseid",
+        "moduleid"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "courseid": {
+          "type": "integer"
+        },
+        "moduleid": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "modname": {
+          "type": "string"
+        },
+        "section": {
+          "type": "string"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "restrictions": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "quiz": {
+          "type": "object"
+        },
+        "content": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "times": {
+          "type": "object"
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dates": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": [
+        "courseid",
+        "moduleid",
+        "description",
+        "dates"
+      ]
     }
   },
   {
@@ -568,6 +622,18 @@
             "coursename": {
               "title": "Coursename",
               "type": "string"
+            },
+            "cmid": {
+              "type": "integer"
+            },
+            "grade_only": {
+              "type": "boolean"
+            },
+            "attachments": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           "required": [
@@ -662,6 +728,18 @@
         "graded": {
           "title": "Graded",
           "type": "boolean"
+        },
+        "submitted_at": {
+          "type": "integer"
+        },
+        "grade": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "graded_at": {
+          "type": "integer"
         }
       },
       "required": [
@@ -969,55 +1047,6 @@
     },
     "outputSchema": {
       "$defs": {
-        "GradeItem": {
-          "properties": {
-            "itemname": {
-              "title": "Itemname",
-              "type": "string"
-            },
-            "grade": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Grade"
-            },
-            "percentage": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Percentage"
-            },
-            "feedback": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Feedback"
-            }
-          },
-          "required": [
-            "itemname",
-            "grade",
-            "percentage",
-            "feedback"
-          ],
-          "title": "GradeItem",
-          "type": "object"
-        },
         "SemesterDashboardCourse": {
           "properties": {
             "id": {
@@ -1114,6 +1143,43 @@
           ],
           "title": "UpcomingDeadline",
           "type": "object"
+        },
+        "RecentGrade": {
+          "type": "object",
+          "properties": {
+            "assignment_id": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            },
+            "course": {
+              "type": "string"
+            },
+            "grade": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "graded_at": {
+              "type": "integer"
+            },
+            "graded_at_formatted": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "assignment_id",
+            "name",
+            "course",
+            "grade",
+            "graded_at",
+            "graded_at_formatted"
+          ]
         }
       },
       "properties": {
@@ -1133,7 +1199,7 @@
         },
         "recent_grades": {
           "items": {
-            "$ref": "#/$defs/GradeItem"
+            "$ref": "#/$defs/RecentGrade"
           },
           "title": "Recent Grades",
           "type": "array"
@@ -1350,7 +1416,10 @@
             },
             "timestamp_formatted": {
               "title": "Timestamp Formatted",
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "url": {
               "anyOf": [
@@ -1736,55 +1805,6 @@
     },
     "outputSchema": {
       "$defs": {
-        "GradeItem": {
-          "properties": {
-            "itemname": {
-              "title": "Itemname",
-              "type": "string"
-            },
-            "grade": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Grade"
-            },
-            "percentage": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Percentage"
-            },
-            "feedback": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Feedback"
-            }
-          },
-          "required": [
-            "itemname",
-            "grade",
-            "percentage",
-            "feedback"
-          ],
-          "title": "GradeItem",
-          "type": "object"
-        },
         "UpcomingDeadline": {
           "properties": {
             "assignment_id": {
@@ -1872,6 +1892,43 @@
           ],
           "title": "UpcomingEvent",
           "type": "object"
+        },
+        "RecentGrade": {
+          "type": "object",
+          "properties": {
+            "assignment_id": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            },
+            "course": {
+              "type": "string"
+            },
+            "grade": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "graded_at": {
+              "type": "integer"
+            },
+            "graded_at_formatted": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "assignment_id",
+            "name",
+            "course",
+            "grade",
+            "graded_at",
+            "graded_at_formatted"
+          ]
         }
       },
       "properties": {
@@ -1892,7 +1949,7 @@
         },
         "recent_grades": {
           "items": {
-            "$ref": "#/$defs/GradeItem"
+            "$ref": "#/$defs/RecentGrade"
           },
           "title": "Recent Grades",
           "type": "array"

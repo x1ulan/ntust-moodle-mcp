@@ -1,6 +1,6 @@
 import { strToU8 } from 'fflate'
 
-export function simplePdf(padding = 0) {
+export function simplePdf() {
   const page = 'BT /F1 12 Tf 72 720 Td (Moodle PDF sample) Tj ET'
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
@@ -8,7 +8,7 @@ export function simplePdf(padding = 0) {
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
     `<< /Length ${page.length} >>\nstream\n${page}\nendstream`,
   ]
-  let text = '%PDF-1.4\n' + '\n'.repeat(padding)
+  let text = '%PDF-1.4\n'
   const offsets = objects.map((object, index) => {
     const offset = text.length
     text += `${index + 1} 0 obj\n${object}\nendobj\n`

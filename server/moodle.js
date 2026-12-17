@@ -70,7 +70,7 @@ export function createMoodleClient(env, fetcher = fetch, signal) {
     return data.token
   }
   function token() {
-    current ??= automatic ? renew(null) : Promise.resolve(env.MOODLE_TOKEN)
+    current ??= automatic ? renew(null) : Promise.resolve(env.MOODLE_TOKEN || env.readToken?.())
     return current.then(value => {
       if (!value) throw new MoodleError('no_token', 'Set the MOODLE_TOKEN secret.', 'authentication')
       return value
