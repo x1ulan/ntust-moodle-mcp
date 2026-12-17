@@ -4,22 +4,37 @@
 
 用 Hono 在 Cloudflare Workers 上執行的 Moodle MCP 伺服器。它透過 Streamable HTTP 與 COORDINATOR 提供 28 個工具，可查詢課程、公告、作業期限與成績，也能讀取課程檔案。
 
-## 本機啟動
+## Get Started（快速開始）
 
-需要 Node.js 22.19 以上。在專案根目錄執行：
+只在本機使用時，完成前 3 步即可。要讓遠端 MCP 客戶端連線，請繼續[登入 Cloudflare 並部署](#部署到-cloudflare-workers)。以下指令適用於 macOS、Linux 或 WSL，需安裝 Node.js 22.19 以上版本。
+
+### 1. 安裝與建立本機設定
+
+下載並解壓縮專案，或使用 Git 複製儲存庫。在包含 `package.json` 的目錄執行以下指令。
 
 ```sh
 npm ci
 cp -n .dev.vars.example .dev.vars
+openssl rand -hex 32
 ```
 
-在 `.dev.vars` 設定以下變數：
+將最後一行產生的隨機字串保存為 `MCP_ACCESS_TOKEN`。它是 MCP 客戶端的連線密鑰，請勿與 Moodle 金鑰共用。
 
-| 變數 | 說明 |
-| --- | --- |
-| `MOODLE_URL` | Moodle REST 網址，例如 `https://moodle.example.edu/webservice/rest/server.php` |
-| `MOODLE_TOKEN` | Moodle **Mobile web service** 的 token |
-| `MCP_ACCESS_TOKEN` | 給 MCP 客戶端用的獨立密鑰，可用 `openssl rand -hex 32` 產生 |
+### 2. 登入 Moodle 並設定環境變數
+
+1. 在瀏覽器登入學校的 Moodle。以網站根網址為 `https://moodle.example.edu` 為例，開啟 `https://moodle.example.edu/user/managetoken.php`，複製 **Moodle mobile web service** 的金鑰。若學校隱藏此頁，請依[登入工具說明](#取得-moodle-token)操作。
+2. 若使用登入工具，請用本機編輯器開啟 `~/.config/moodle-mcp/token.json`，只複製 `token` 欄位的值。HTTP Worker 不會自動讀取這個檔案。
+3. 編輯 `.dev.vars`，替換下方三個示例值。若 Moodle 安裝在子目錄，請保留該路徑，例如 `https://example.edu/moodle/webservice/rest/server.php`。
+
+```dotenv
+MOODLE_URL="https://moodle.example.edu/webservice/rest/server.php"
+MOODLE_TOKEN="your-moodle-mobile-web-service-token"
+MCP_ACCESS_TOKEN="your-random-string-from-step-1"
+```
+
+請勿將密鑰、登入回呼網址或 `token.json` 上傳到 GitHub。若要使用自動 SSO，請參考[登入方式](#取得-moodle-token)。
+
+### 3. 啟動並驗證本機連線
 
 ```sh
 npm start
@@ -101,12 +116,19 @@ Worker 在簽發與下載時查驗 Moodle 權限，並比對帳號、修改時�
 
 正式設定範本在 `wrangler.jsonc`。請使用 Git 忽略的 `wrangler.production.jsonc` 保存自己的資源 ID。部署前請確認[資料保存方式與用量管理](#免費額度優化)及帳號設定。排程開啟後會每 15 分鐘同步資料。Workers AI、Browser Run 與 Vectorize 的實際消耗由 Cloudflare 帳號統計。R2 需要另行啟用訂閱。
 
-首次部署先安裝依賴和登入，接著只建立尚未存在的資源。已存在的資源要沿用原本的名稱和 ID。
+### 4. 登入 Cloudflare 並建立資源
+
+在另一個終端機切換到專案根目錄。執行 `login` 後，在瀏覽器登入 Cloudflare 並授權 Wrangler。用 `whoami` 確認帳號。
 
 ```sh
-npm ci
-cp -n wrangler.jsonc wrangler.production.jsonc
 npx wrangler login
+npx wrangler whoami
+cp -n wrangler.jsonc wrangler.production.jsonc
+```
+
+只建立尚未存在的資源。
+
+```sh
 npx wrangler d1 create moodle-mcp-db --location apac --no-update-config
 npx wrangler kv namespace create moodle-mcp-cache --no-update-config
 npx wrangler r2 bucket create moodle-mcp-documents --no-update-config
@@ -119,18 +141,32 @@ npx wrangler vectorize create moodle-mcp-materials --dimensions 1024 --metric co
 ```sh
 npx wrangler d1 migrations apply moodle-mcp-db --remote --config wrangler.production.jsonc
 npm run check:worker -- --config wrangler.production.jsonc
-npm run deploy -- --config wrangler.production.jsonc
 ```
 
-首次設定時，使用以下指令逐一輸入密鑰。若使用相同的既有 Worker，請沿用已設定的密鑰。自動登入可改用上節的 SSO 設定。
+### 5. 上傳環境變數並部署
+
+`.dev.vars` 只供本機使用。首次部署時，從範本建立 Git 忽略的 `.env.production`，填入第 2 步的三個正式值。建議另產生正式用的 `MCP_ACCESS_TOKEN`。只放要交給 Worker 的密鑰，檔案內不需要 Cloudflare 帳密。
 
 ```sh
-npx wrangler secret put MOODLE_URL --config wrangler.production.jsonc
-npx wrangler secret put MOODLE_TOKEN --config wrangler.production.jsonc
-npx wrangler secret put MCP_ACCESS_TOKEN --config wrangler.production.jsonc
+cp -n .dev.vars.example .env.production
 ```
 
-將 Wrangler 顯示的網址加上 `/mcp`，作為 MCP 客戶端的伺服器網址。設定驗證時使用 `MCP_ACCESS_TOKEN`。ChatGPT 自訂 MCP App 若使用 OAuth，需要另外串接 OAuth 驗證。
+編輯並儲存 `.env.production` 後，執行以下指令，將程式和密鑰一起部署。用 `secret list` 核對密鑰名稱。若使用金鑰登入，應看到 `MOODLE_URL`、`MOODLE_TOKEN` 和 `MCP_ACCESS_TOKEN`。
+
+```sh
+npm run deploy -- --config wrangler.production.jsonc --secrets-file .env.production
+npx wrangler secret list --config wrangler.production.jsonc
+```
+
+日後只更新單一金鑰時，可使用下列指令，在提示時貼上新值。同步更新本機的 `.env.production`，避免下次部署覆蓋新值。若值含有 `$`，請在部署檔中寫成 `\$`，或使用互動提示輸入。詳見 [Cloudflare Secrets 說明](https://developers.cloudflare.com/workers/configuration/secrets/)。
+
+```sh
+npx wrangler secret put MOODLE_TOKEN --config wrangler.production.jsonc
+```
+
+### 6. 連線到正式 Worker
+
+將 Wrangler 顯示的網址加上 `/mcp`，作為 MCP 客戶端的伺服器網址。使用正式環境的 `Authorization: Bearer <MCP_ACCESS_TOKEN>`，並呼叫 `get_my_courses` 確認可取得課程。ChatGPT 自訂 MCP App 若使用 OAuth，需要另外串接 OAuth 驗證。
 
 ## 專案結構與測試
 

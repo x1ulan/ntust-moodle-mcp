@@ -16,9 +16,13 @@ Connect an MCP client to your Moodle account to check deadlines, review grades, 
 
 Local HTTP uses [wrangler.local.jsonc](wrangler.local.jsonc). It connects to Moodle but does not require a Cloudflare account or run the production sync jobs.
 
-## Quick start
+## Get Started
 
-Install Node.js 22.19 or later. From the repository root, run:
+Complete steps 1–3 for local HTTP. For remote clients, continue to [Cloudflare login and deployment](#deploy-to-cloudflare-workers). For a desktop client that runs the server itself, see [stdio setup](#moodle-login-and-stdio).
+
+### 1. Install dependencies and create a local configuration
+
+Install Node.js 22.19 or later. Clone the repository or extract the ZIP, then open a terminal in the directory containing `package.json`. The commands below use macOS, Linux or WSL.
 
 ```sh
 npm ci
@@ -26,15 +30,29 @@ cp -n .dev.vars.example .dev.vars
 openssl rand -hex 32
 ```
 
-Edit `.dev.vars` with your own values.
+Save the random string printed by the last command as your `MCP_ACCESS_TOKEN`. Use a different secret from the one Moodle issues.
 
-| Variable | Value |
-| --- | --- |
-| `MOODLE_URL` | Full REST endpoint, such as `https://moodle.example.edu/webservice/rest/server.php` |
-| `MOODLE_TOKEN` | Moodle mobile web service token from your Moodle security keys page |
-| `MCP_ACCESS_TOKEN` | Separate random secret generated above, required for HTTP |
+### 2. Sign in to Moodle and set environment variables
 
-Run `npm start`. In your MCP client, choose **Streamable HTTP**, enter `http://localhost:8787/mcp`, and set the header `Authorization: Bearer <MCP_ACCESS_TOKEN>`. Clients that require OAuth need a separate OAuth integration.
+1. Sign in to your school's Moodle site in a browser. If your site is `https://moodle.example.edu`, open `https://moodle.example.edu/user/managetoken.php` and copy the **Moodle mobile web service** token. If the page is hidden, use the [login helper](#moodle-login-and-stdio).
+2. If you used the helper, open `~/.config/moodle-mcp/token.json` in a local editor and copy only the `token` value. The HTTP Worker cannot read this local file automatically.
+3. Edit `.dev.vars` and replace all three sample values below. Preserve any Moodle subdirectory in the REST endpoint, for example `https://example.edu/moodle/webservice/rest/server.php`.
+
+```dotenv
+MOODLE_URL="https://moodle.example.edu/webservice/rest/server.php"
+MOODLE_TOKEN="your-moodle-mobile-web-service-token"
+MCP_ACCESS_TOKEN="your-random-string-from-step-1"
+```
+
+Keep secrets, login callbacks and `token.json` out of GitHub. For automatic SSO, see [login options](#moodle-login-and-stdio).
+
+### 3. Start the server and verify your connection
+
+```sh
+npm start
+```
+
+In your MCP client, choose **Streamable HTTP**, enter `http://localhost:8787/mcp`, and set the header `Authorization: Bearer <MCP_ACCESS_TOKEN>`. Clients that require OAuth need a separate OAuth integration.
 
 To check the connection from another terminal, request your courses:
 
@@ -103,11 +121,19 @@ For activity details, start with `get_course_content` and use `get_activity_deta
 
 The production configuration enables background access to your Moodle account. Review the [background jobs and data storage](#what-runs-in-the-background) and your account limits first. R2 requires a subscription. The project uses estimated [usage budgets](server/budget.js) and cannot guarantee zero charges.
 
-Copy the [configuration template](wrangler.jsonc) to a Git-ignored file. Create only resources you do not already have.
+### 4. Sign in to Cloudflare and provision resources
+
+Open another terminal in the repository root. When `login` opens the browser, sign in to Cloudflare and authorize Wrangler. Check the account with `whoami`.
 
 ```sh
-cp -n wrangler.jsonc wrangler.production.jsonc
 npx wrangler login
+npx wrangler whoami
+cp -n wrangler.jsonc wrangler.production.jsonc
+```
+
+Create only the resources you do not already have.
+
+```sh
 npx wrangler d1 create moodle-mcp-db --location apac --no-update-config
 npx wrangler kv namespace create moodle-mcp-cache --no-update-config
 npx wrangler r2 bucket create moodle-mcp-documents --no-update-config
@@ -120,18 +146,32 @@ In `wrangler.production.jsonc`, replace `REPLACE_WITH_D1_DATABASE_ID` and `REPLA
 ```sh
 npx wrangler d1 migrations apply moodle-mcp-db --remote --config wrangler.production.jsonc
 npm run check:worker -- --config wrangler.production.jsonc
-npm run deploy -- --config wrangler.production.jsonc
 ```
 
-On a new deployment, set the secrets through Wrangler's prompts. Existing deployments can reuse their secrets.
+### 5. Upload environment variables and deploy
+
+Wrangler uses `.dev.vars` for local development. For the first deployment, create a Git-ignored `.env.production` from the template. Fill in the three values from step 2 using production credentials. Generate a separate production `MCP_ACCESS_TOKEN` if possible. Include only Worker secrets and leave Cloudflare login credentials out of the file.
 
 ```sh
-npx wrangler secret put MOODLE_URL --config wrangler.production.jsonc
-npx wrangler secret put MOODLE_TOKEN --config wrangler.production.jsonc
-npx wrangler secret put MCP_ACCESS_TOKEN --config wrangler.production.jsonc
+cp -n .dev.vars.example .env.production
 ```
 
-Append `/mcp` to the deployed Worker URL. Use the same bearer header as in local HTTP mode.
+After editing and saving `.env.production`, deploy the code and secrets together. Check the names with `secret list`. With token login, expect `MOODLE_URL`, `MOODLE_TOKEN` and `MCP_ACCESS_TOKEN`.
+
+```sh
+npm run deploy -- --config wrangler.production.jsonc --secrets-file .env.production
+npx wrangler secret list --config wrangler.production.jsonc
+```
+
+To rotate a single secret later, run the command below and enter its value at the prompt. Update your local production file too, so the next deployment keeps the new value. Escape literal `$` characters as `\$` in the deployment file or use the interactive prompt. See [Cloudflare Workers secrets](https://developers.cloudflare.com/workers/configuration/secrets/).
+
+```sh
+npx wrangler secret put MOODLE_TOKEN --config wrangler.production.jsonc
+```
+
+### 6. Connect to the deployed Worker
+
+Append `/mcp` to the deployed Worker URL. Set `Authorization: Bearer <MCP_ACCESS_TOKEN>` with the production value and call `get_my_courses` to confirm access.
 
 ### What runs in the background
 
