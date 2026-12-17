@@ -54,6 +54,26 @@ export async function exclusive(env, account, key, work) {
   }
 }
 
+export const downloadLifetime = 300
+
+// Each token has its own Durable Object. Serialize redemption before opening Moodle.
+export function handleTicket(state, action, grant, now = Date.now) {
+  return state.blockConcurrencyWhile(async () => {
+    const storage = state.storage
+    if (action === '/issue') {
+      const until = now() + downloadLifetime * 1000
+      await storage.setAlarm(until)
+      await storage.put('grant', { ...grant, until })
+      return new Response(null, { status: 201 })
+    }
+    const saved = await storage.get('grant')
+    if (!saved) return new Response(null, { status: 410 })
+    await storage.delete('grant')
+    await storage.deleteAlarm()
+    return saved.until > now() ? Response.json(saved) : new Response(null, { status: 410 })
+  })
+}
+
 export class MoodleCoordinator {
   constructor(state) {
     this.state = state
@@ -61,11 +81,16 @@ export class MoodleCoordinator {
     this.active = 0
   }
 
+  async alarm() {
+    await this.state.storage.delete('grant')
+  }
+
   async fetch(request) {
     const body = await request.json()
-    const { key, owner, operation, params, token, endpoint } = body
+    const { grant, key, owner, operation, params, token, endpoint } = body
     const action = new URL(request.url).pathname
     if (action === '/budget') return changeBudget(this.state, body)
+    if (action === '/issue' || action === '/redeem') return handleTicket(this.state, action, grant)
     if (action === '/read') {
       if (!Object.hasOwn(lifetime, operation)) return new Response(null, { status: 400 })
       if (!this.pending.has(key)) {

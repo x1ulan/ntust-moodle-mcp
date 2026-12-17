@@ -1,3 +1,4 @@
+import { handleTicket } from '../server/cache.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
@@ -294,4 +295,14 @@ test('reads long material and ignores legacy client limits', async () => {
   assert.match((await read({})).content[0].text, /END$/)
   assert.match((await read({ max_chars: 22000 })).content[0].text, /END$/)
   assert.match((await read({ offset: 22000 })).content[0].text, /END$/)
+})
+
+test('original download grants expire after five minutes', async () => {
+  const storage = new Map()
+  storage.put = storage.set
+  storage.setAlarm = storage.deleteAlarm = () => {}
+  const state = { storage, blockConcurrencyWhile: work => work() }
+  await handleTicket(state, '/issue', { filename: 'worksheet.docx' }, () => 0)
+  assert.equal((await handleTicket(state, '/redeem', {}, () => 300000)).status, 410)
+  assert.equal(storage.size, 0)
 })

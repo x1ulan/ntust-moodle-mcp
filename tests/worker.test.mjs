@@ -129,6 +129,16 @@ test('bundles and runs as a Worker, including SSO, durable tokens, and file extr
     assert.deepEqual(new Uint8Array(await source.arrayBuffer()), pdf)
     assert.equal((await runtime.dispatchFetch('http://localhost/source')).status, 404)
     assert.equal((await runtime.dispatchFetch('http://localhost/download')).status, 404)
+    const grant = await call('download_course_file', { courseid: 1, moduleid: 1, filename: 'sample.pdf' })
+    assert.equal(grant.structuredContent?.expires_in, 300, grant.content[0].text)
+    const link = grant.structuredContent.download_url
+    assert.match(link, /^http:\/\/localhost\/download\/[0-9a-f-]+$/)
+    assert.equal((await runtime.dispatchFetch(link, { method: 'HEAD' })).status, 405)
+    const original = await runtime.dispatchFetch(link)
+    assert.equal(original.status, 200)
+    assert.match(original.headers.get('content-disposition'), /attachment.*sample.pdf/)
+    assert.deepEqual(new Uint8Array(await original.arrayBuffer()), pdf)
+    assert.equal((await runtime.dispatchFetch(link)).status, 410)
     wrongPassword = true
     const expired = await call('get_my_courses')
     assert.match(expired.content[0].text, /Moodle still rejected the refreshed token/)

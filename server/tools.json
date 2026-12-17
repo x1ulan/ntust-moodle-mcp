@@ -92,6 +92,57 @@
     }
   },
   {
+    "name": "download_course_file",
+    "description": "Get the original unmodified file for editing, filling, conversion or explicit download only. Prefer read_course_file for reading or analysis. Use list_course_files to identify the file. Fetch download_url once with GET within 300 seconds. Keep this private link confidential. A failed GET requires a new link. Maximum 25 MiB.",
+    "inputSchema": {
+      "properties": {
+        "courseid": {
+          "title": "Courseid",
+          "type": "integer"
+        },
+        "moduleid": {
+          "title": "Moduleid",
+          "type": "integer"
+        },
+        "filename": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filename"
+        },
+        "filepath": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filepath"
+        }
+      },
+      "required": [
+        "courseid",
+        "moduleid"
+      ],
+      "title": "download_course_fileArguments",
+      "type": "object"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true,
+      "idempotentHint": false
+    }
+  },
+  {
     "name": "read_course_file",
     "description": "Default for reading, summaries and analysis. Read a course file's contents: text from PDF, .docx, .pptx, .xlsx, .xlsm, HTML, subtitles, plain text and source code; images as images.\n\n    Use list_course_files to find moduleid and filename; pass filepath when a folder has\n    duplicate names. For PDFs and slides, pages selects pages or slides (\"3\", \"2-5\", \"1,4,7-\",\n    1-based). Each call returns up to 140000 characters. Use offset to resume text. The header says how to get the rest.\n    Nothing is saved to disk. Image-only PDF pages may be returned as images. Limit 25 MiB per file.\n    Set as_images=true for up to five PDF pages as JPEG images.",
     "inputSchema": {

@@ -1,3 +1,4 @@
+import { download, issueDownload } from './download.js'
 import { calendar } from './time.js'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
@@ -49,6 +50,8 @@ function toolResult(definition, result) {
 export function createApp({ fetcher = (...args) => fetch(...args), clock = () => Date.now(), renderPages } = {}) {
   const app = new Hono()
 
+  app.all('/download/:token', c => download(c, fetcher))
+
   app.use('/mcp', async (c, next) => {
     const origin = c.req.header('origin')
     const requestOrigin = new URL(c.req.url).origin
@@ -83,12 +86,19 @@ export function createApp({ fetcher = (...args) => fetch(...args), clock = () =>
 }
 
 export function createServer({ env, fetcher = fetch, clock = Date.now, request, renderPages }) {
-  const server = new Server({ name: 'moodle-mcp', version: '0.3.0' }, { capabilities: { tools: {} } })
-  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: toolList }))
+  const downloads = Boolean(request && env.COORDINATOR)
+  const tools = downloads ? toolList : toolList.filter(tool => tool.name !== 'download_course_file')
+  const server = new Server({ name: 'moodle-mcp', version: '0.3.0' }, {
+    capabilities: { tools: {} },
+    instructions: 'Prefer read_course_file for reading, analysis and summaries.' + (downloads
+      ? ' Only use download_course_file when the original is needed for editing, filling, conversion or explicit download. Never overwrite Moodle originals.'
+      : ''),
+  })
+  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }))
   server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
     const { name, arguments: input = {} } = params
     const definition = definitions.get(name)
-    if (!definition) return toolError(`Unknown tool: ${name}`)
+    if (!definition || (!downloads && name === 'download_course_file')) return toolError(`Unknown tool: ${name}`)
     const started = Date.now()
     let metrics
     let success = false
@@ -103,6 +113,7 @@ export function createServer({ env, fetcher = fetch, clock = Date.now, request, 
       const tools = {
         ...courses, ...overviewTools(courses, now, moodle), ...planningTools(courses, now, moodle),
         ...readers,
+        download_course_file: (...args) => issueDownload(moodle, request, readers, ...args),
       }
       const result = toolResult(definition, await tools[name](...args))
       if (metrics.oldest) result._meta = { oldestSnapshot: new Date(metrics.oldest).toISOString() }

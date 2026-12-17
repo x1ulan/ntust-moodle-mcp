@@ -311,5 +311,11 @@ export function fileTools(moodle, rawCourse, renderPages) {
       throw new FileReadError(`Could not read "${metadata.filename}" as ${kind}: ${error.message}`)
     }
   }
-  return { list_course_files, read_course_file }
+  async function original(courseid, moduleid, filename, filepath) {
+    const file = await selectFile(courseid, moduleid, filename, filepath, true)
+    enforceSize(file.metadata.filesize, MAX_FILE_BYTES)
+    fileUrl(moodle.endpoint, file.source)
+    return file
+  }
+  return { list_course_files, read_course_file, original }
 }
