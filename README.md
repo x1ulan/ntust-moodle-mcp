@@ -1,31 +1,42 @@
 # Moodle MCP
 
-用 Hono 在 Cloudflare Workers 上執行的 Moodle MCP 伺服器。它透過 Streamable HTTP 提供 27 個工具，可查詢課程、公告、作業期限與成績，也能讀取課程檔案。
+English · [繁體中文](README.zh-TW.md)
 
-## 本機啟動
+Connect an MCP client to your Moodle account to check deadlines, review grades, search course materials and read lecture slides. Run the server locally over stdio or serve it over Streamable HTTP with Hono on Cloudflare Workers.
 
-需要 Node.js 22.19 以上。在專案根目錄執行：
+**One deployment uses one Moodle account.** Anyone with the HTTP bearer token can access the courses, submissions and grades available to that account. Keep the endpoint private and use a separate token for MCP access.
+
+## Choose a transport
+
+| Mode | Start | Tools | File handling |
+| --- | --- | ---: | --- |
+| Local stdio | `node scripts/stdio.js` | 27 | Local parsing and PDF rendering |
+| Local HTTP | `npm start` | 28 | Text extraction and one-time downloads using local Durable Objects |
+| Cloudflare HTTP | [Deploy a Worker](#deploy-to-cloudflare-workers) | 28 | PDF conversion, page rendering, cached results, indexed search and one-time downloads |
+
+Local HTTP uses [wrangler.local.jsonc](wrangler.local.jsonc). It connects to Moodle but does not require a Cloudflare account or run the production sync jobs.
+
+## Quick start
+
+Install Node.js 22.19 or later. From the repository root, run:
 
 ```sh
 npm ci
 cp -n .dev.vars.example .dev.vars
+openssl rand -hex 32
 ```
 
-在 `.dev.vars` 設定以下變數：
+Edit `.dev.vars` with your own values.
 
-| 變數 | 說明 |
+| Variable | Value |
 | --- | --- |
-| `MOODLE_URL` | Moodle REST 網址，例如 `https://moodle.example.edu/webservice/rest/server.php` |
-| `MOODLE_TOKEN` | Moodle **Mobile web service** 的 token |
-| `MCP_ACCESS_TOKEN` | 給 MCP 客戶端用的獨立密鑰，可用 `openssl rand -hex 32` 產生 |
+| `MOODLE_URL` | Full REST endpoint, such as `https://moodle.example.edu/webservice/rest/server.php` |
+| `MOODLE_TOKEN` | Moodle mobile web service token from your Moodle security keys page |
+| `MCP_ACCESS_TOKEN` | Separate random secret generated above, required for HTTP |
 
-```sh
-npm start
-```
+Run `npm start`. In your MCP client, choose **Streamable HTTP**, enter `http://localhost:8787/mcp`, and set the header `Authorization: Bearer <MCP_ACCESS_TOKEN>`. Clients that require OAuth need a separate OAuth integration.
 
-在支援自訂 HTTP header 的 MCP 客戶端選擇 **Streamable HTTP**，以 `http://localhost:8787/mcp` 為網址，並帶上 `Authorization: Bearer <MCP_ACCESS_TOKEN>`。所有通過驗證的客戶端都會使用同一個 Moodle 帳號。
-
-也可以在另一個終端機呼叫 `get_my_courses`，用實際的 Moodle 帳號測試：
+To check the connection from another terminal, request your courses:
 
 ```sh
 curl --silent --show-error --fail-with-body http://localhost:8787/mcp \
@@ -35,13 +46,19 @@ curl --silent --show-error --fail-with-body http://localhost:8787/mcp \
   --data '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_my_courses","arguments":{}}}'
 ```
 
-成功時，`result.structuredContent.result` 會包含課程清單。HTTP `401` 代表應檢查 `MCP_ACCESS_TOKEN`。若收到 `result.isError: true`，可從 `result.content[0].text` 查看工具錯誤。
+Look for `result.structuredContent.result`. An HTTP 401 means the bearer token failed validation. For a tool error, check `result.content[0].text`.
 
-## 使用 stdio
+### Moodle login and stdio
 
-本機 MCP 客戶端可直接啟動 Node.js，提供原版 27 個工具。HTTP 入口提供相同的工具與參數。
+If your school hides the token page, try the login helper:
 
-將以下設定的絕對路徑和 Moodle 網址換成實際值。使用 `npm run login` 儲存的權杖，或在 `env` 加入 `MOODLE_TOKEN`。也可以用 `MOODLE_TOKEN_FILE` 指定權杖檔。
+```sh
+npm run login -- --site https://moodle.example.edu
+```
+
+Open the browser developer console before visiting the URL printed by the helper. After login, paste the `moodlemobile://token=...` callback into the hidden terminal prompt. The helper verifies the token and saves it to `~/.config/moodle-mcp/token.json`. Treat the callback and the token file as credentials.
+
+For stdio, replace the path and URL in your client's configuration. The server loads the saved token unless you specify `MOODLE_TOKEN` or set a custom `MOODLE_TOKEN_FILE`.
 
 ```json
 {
@@ -57,52 +74,72 @@ curl --silent --show-error --fail-with-body http://localhost:8787/mcp \
 }
 ```
 
-在終端機可用 `node --env-file=.dev.vars scripts/stdio.js` 啟動。stdio 支援相同的 SSO 帳密設定。設定 `MOODLE_MCP_DEBUG_DIR` 可在本機保存 Moodle API 的原始回應。兩種入口均使用 `MOODLE_MCP_TIMEZONE` 計算日期與週界，預設為 `Asia/Taipei`。
+To use the local environment file directly, run `node --env-file=.dev.vars scripts/stdio.js`. Both transports default to `Asia/Taipei` for deadlines and week boundaries. Set `MOODLE_MCP_TIMEZONE` to change it.
 
-## 取得 Moodle token
+For compatible password-only SSO, set both `MOODLE_SSO_USERNAME` and `MOODLE_SSO_PASSWORD` in place of the Moodle token. For MFA or interactive login, use a token obtained through the browser. Keep optional stdio debug output (`MOODLE_MCP_DEBUG_DIR`) private because it contains raw Moodle responses.
 
-先登入 Moodle，開啟 `https://<你的 Moodle 網域>/user/managetoken.php`，複製 **Moodle mobile web service** 的金鑰。若學校隱藏金鑰頁面，可用專案的 Moodle App 登入工具：
+## Work with course files
 
-```sh
-npm run login -- --site https://moodle.example.edu
+Use `list_course_files` to find the course file, then pass its identifiers to the relevant tool. Include `filepath` when multiple files share a name.
+
+```json
+{
+  "courseid": 123,
+  "moduleid": 456,
+  "filename": "Worksheet.docx",
+  "filepath": "/"
+}
 ```
 
-在瀏覽器先開啟開發者工具的 Console，再開啟終端機印出的網址。完成登入後，把包含 `moodlemobile://token=...` 的訊息貼到終端機的隱藏提示。工具會向 Moodle 驗證金鑰，並將 Web Service token 存到 `~/.config/moodle-mcp/token.json`。支援純密碼 SSO 的學校也可以加上 `--sso`。
+- **Read or summarize** with `read_course_file`. It supports PDF, DOCX, PPTX, XLSX, XLSM, HTML, subtitles, source code, text and images. Each call returns up to 140,000 characters. Follow the response header to continue with `offset` or `pages`.
+- **Inspect a diagram** with `pages: "1,3-5"` and `as_images: true` on a PDF. Cloudflare and stdio can return up to five JPEG pages and attempt to include image-only pages automatically. Some MathType MTEF 5 equations in slides can be recovered. Verify complex formulas against the original.
+- **Edit a copy** with `download_course_file` over HTTP. An agent with network access and a document editor can fetch `structuredContent.download_url` and edit the original bytes locally. The server never writes changes back to Moodle.
 
-若要讓 Worker 自動重新登入，可設定 `MOODLE_SSO_USERNAME` 和 `MOODLE_SSO_PASSWORD`。Worker 會用 Durable Object 保存 token 與重試狀態。若學校需要 MFA 或其他互動式驗證，請先在瀏覽器登入，再設定 `MOODLE_TOKEN`。
+Files are limited to 25 MiB with a 60-second Moodle fetch timeout. Download URLs grant access to anyone holding the link for up to five minutes. The first GET consumes the grant even if the transfer fails. HEAD does not consume it. Use HTTPS, redact download paths in proxy logs and avoid automatic link previews. The Worker checks access and file version again before streaming the original.
 
-## 查詢活動與讀取檔案
+For activity details, start with `get_course_content` and use `get_activity_details` for instructions, quiz rules and attempts. Discover all available tools with MCP `tools/list` or browse the [tool definitions](server/tools.json).
 
-用 `get_course_content` 查看摘要、日期與限制。將課程 ID 和活動 ID 傳給 `get_activity_details`，可取得完整說明、測驗規則、作答紀錄和最佳成績。
+## Deploy to Cloudflare Workers
 
-`list_course_files` 包括課程資源、資料夾和作業附件。將 `courseid`、`moduleid`、`filename` 和 `filepath` 傳給 `read_course_file`，可讀取 PDF、DOCX、PPTX、XLSX、XLSM、HTML、字幕、文字、程式碼和圖片。PDF 和簡報可用 `pages` 指定頁碼，例如 `"1,3-5"`。文字可用 `offset` 和 `max_chars` 分段取得。
+The production configuration enables background access to your Moodle account. Review the [background jobs and data storage](#what-runs-in-the-background) and your account limits first. R2 requires a subscription. The project uses estimated [usage budgets](server/budget.js) and cannot guarantee zero charges.
 
-PDF 設定 `as_images: true` 時，每次最多回傳五頁 JPEG。stdio 在本機轉圖。每個檔案上限為 25 MiB，從 Moodle 取得檔案的逾時為 60 秒。Worker 的 PDF 轉圖需要啟動 Node.js 解析服務。
-
-```sh
-node --env-file=.dev.vars scripts/file-reader.js
-```
-
-服務預設使用連接埠 8080，可用 `PORT` 修改。兩端需設定相同的 `MOODLE_FILE_READER_TOKEN`，Worker 另設 `MOODLE_FILE_READER_URL`，例如 `https://reader.example.edu/read`。Worker 會傳送檔案內容與讀取參數給該服務。
-
-## 部署到 Cloudflare Workers
+Copy the [configuration template](wrangler.jsonc) to a Git-ignored file. Create only resources you do not already have.
 
 ```sh
-npm ci
+cp -n wrangler.jsonc wrangler.production.jsonc
 npx wrangler login
-npm run deploy
-npx wrangler secret put MOODLE_URL
-npx wrangler secret put MOODLE_TOKEN
-npx wrangler secret put MCP_ACCESS_TOKEN
+npx wrangler d1 create moodle-mcp-db --location apac --no-update-config
+npx wrangler kv namespace create moodle-mcp-cache --no-update-config
+npx wrangler r2 bucket create moodle-mcp-documents --no-update-config
+npx wrangler queues create moodle-mcp-sync
+npx wrangler vectorize create moodle-mcp-materials --dimensions 1024 --metric cosine --no-update-config
 ```
 
-將 Wrangler 顯示的網址加上 `/mcp`，作為 MCP 客戶端的伺服器網址。設定驗證時使用 `MCP_ACCESS_TOKEN`。ChatGPT 自訂 MCP App 若使用 OAuth，需要另外串接 OAuth 驗證。
+In `wrangler.production.jsonc`, replace `REPLACE_WITH_D1_DATABASE_ID` and `REPLACE_WITH_KV_NAMESPACE_ID` with your own IDs. Keep binding names unchanged. If you reuse an existing configuration, compare it with the template when upgrading.
 
-## 專案結構與測試
+```sh
+npx wrangler d1 migrations apply moodle-mcp-db --remote --config wrangler.production.jsonc
+npm run check:worker -- --config wrangler.production.jsonc
+npm run deploy -- --config wrangler.production.jsonc
+```
 
-- `server/` 放置 Hono 路由、Moodle 工具和檔案處理程式。Worker 入口是 `server/index.js`。
-- `scripts/` 放置登入工具、stdio 入口與檔案解析服務。
-- `tests/` 放置 JavaScript 測試和本機 Cloudflare Worker 整合測試。
+On a new deployment, set the secrets through Wrangler's prompts. Existing deployments can reuse their secrets.
+
+```sh
+npx wrangler secret put MOODLE_URL --config wrangler.production.jsonc
+npx wrangler secret put MOODLE_TOKEN --config wrangler.production.jsonc
+npx wrangler secret put MCP_ACCESS_TOKEN --config wrangler.production.jsonc
+```
+
+Append `/mcp` to the deployed Worker URL. Use the same bearer header as in local HTTP mode.
+
+### What runs in the background
+
+- A Cron Trigger checks for work every 15 minutes. Queues refresh Moodle data and prioritize outstanding assignments near their deadlines. To stop scheduling new jobs, set `triggers.crons` to `[]` and redeploy. Already queued jobs can still run.
+- KV and D1 hold API snapshots. D1 indexes extracted text for keyword search. When no keyword matches, Workers AI and Vectorize can search by meaning. Course dates limit automatic indexing. Courses with missing dates may still qualify.
+- R2 caches extracted text, PDF page results and rendered JPEGs. Browser Run handles page rendering. Original downloads stream directly from Moodle. Durable Objects coordinate login, concurrent requests, usage estimates and one-time grants.
+
+## Development
 
 ```sh
 npm test
@@ -110,6 +147,8 @@ npm run test:worker
 npm run check:worker
 ```
 
-測試使用模擬的 Moodle 服務即可執行。工具的完整參數與輸出格式可用 MCP 的 `tools/list` 查詢，也可以查看 [工具定義](server/tools.json)。
+Tests use Moodle fixtures. The Worker integration suite uses Miniflare, and the build check performs a dry run. See [server/app.js](server/app.js) for MCP routing and [server/cloud.js](server/cloud.js) for the Cloudflare entry point.
 
-Hono 版本依據 [yeyueww/moodle-mcp](https://github.com/yeyueww/moodle-mcp/tree/7672043) 移植。專案源自 [loyaniu/moodle-mcp](https://github.com/loyaniu/moodle-mcp)。
+## Credits
+
+This Hono port is based on [yeyueww/moodle-mcp](https://github.com/yeyueww/moodle-mcp/tree/7672043), originally derived from [loyaniu/moodle-mcp](https://github.com/loyaniu/moodle-mcp).

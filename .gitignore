@@ -8,3 +8,4 @@ output/
 
 .DS_Store
 wrangler.production.jsonc
+/CLOUDFLARE_REPORT.md
