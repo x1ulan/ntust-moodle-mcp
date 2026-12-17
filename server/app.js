@@ -7,7 +7,8 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { timingSafeEqual } from 'hono/utils/buffer'
 import { courseTools } from './courses.js'
-import { fileTools } from './files.js'
+import { courseFiles } from './files.js'
+import { fileTools } from './file-tools.js'
 import { createMoodleClient } from './moodle.js'
 import { overviewTools } from './overview.js'
 import { planningTools } from './planning.js'
@@ -109,11 +110,11 @@ export function createServer({ env, fetcher = fetch, clock = Date.now, request, 
       metrics = moodle.metrics
       const now = Math.floor(clock() / 1000)
       const courses = courseTools(moodle, now, calendar(env.MOODLE_MCP_TIMEZONE))
-      const readers = fileTools(moodle, courses.rawCourse, renderPages)
+      const reader = courseFiles(moodle, renderPages)
       const tools = {
         ...courses, ...overviewTools(courses, now, moodle), ...planningTools(courses, now, moodle),
-        ...readers,
-        download_course_file: (...args) => issueDownload(moodle, request, readers, ...args),
+        ...fileTools(reader),
+        download_course_file: (...args) => issueDownload(moodle, request, reader, ...args),
       }
       const result = toolResult(definition, await tools[name](...args))
       if (metrics.oldest) result._meta = { oldestSnapshot: new Date(metrics.oldest).toISOString() }

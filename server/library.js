@@ -1,15 +1,11 @@
 import { cacheValue, enqueue, reserve } from './budget.js'
 import { digest, optional, exclusive } from './cache.js'
 import { documentKey } from './documents.js'
-import { fileTools, MAX_FILE_BYTES } from './files.js'
+import { courseFiles, MAX_FILE_BYTES } from './files.js'
 
 const model = '@cf/baai/bge-m3'
 const vectorLimit = Math.floor(4000000 / 1024)
 const maxChunks = 12
-
-function fileList(moodle) {
-  return fileTools(moodle, courseid => moodle.api('core_course_get_contents', { courseid }))
-}
 
 async function embed(env, inputs) {
   const estimate = Math.ceil(inputs.reduce((sum, text) => sum + text.length, 0) * 0.004) + 1
@@ -37,7 +33,7 @@ async function removeDocument(env, row) {
 export async function catalog(moodle, course, enddate) {
   const { env } = moodle
   const account = await moodle.account()
-  const files = await fileList(moodle).list_course_files(course)
+  const files = await courseFiles(moodle).list(course)
   const { results } = await env.DB.prepare('SELECT * FROM course_files WHERE account=? AND course=?')
     .bind(account, course).all()
   const previous = new Map(results.map(row => [row.id, row]))
@@ -85,21 +81,21 @@ export async function indexDocument(moodle, job) {
   const row = await env.DB.prepare('SELECT * FROM course_files WHERE account=? AND id=? AND version=?')
     .bind(account, id, version).first()
   if (!row || row.indexed === 2 || row.course !== course) return
-  const tools = fileList(moodle)
-  const file = (await tools.list_course_files(course, true)).find(item => documentKey(account, course, item).version === version)
+  const reader = courseFiles(moodle)
+  const file = await reader.resolveVersion(course, version)
   if (!file) return
   let text = row.indexed === 1
     ? await env.DB.prepare('SELECT body FROM materials WHERE id=? AND account=?').bind(id, account).first('body')
     : null
   if (!await reserve(env, 'd1', text === null ? 32 : 4)) return
   if (text === null) {
-    const blocks = await tools.read_course_file(course, file.moduleid, file.filename, file.filepath)
-    text = blocks[0].text.split('\n\n').slice(1).join('\n\n')
+    const content = await reader.read(file)
+    text = content.text
     // Persist lexical results even when the embedding quota is exhausted.
     await env.DB.batch([
       env.DB.prepare('DELETE FROM materials WHERE id=?').bind(id),
       env.DB.prepare('INSERT INTO materials(id,account,title,body) VALUES (?,?,?,?)')
-        .bind(id, account, file.filename, text),
+        .bind(id, account, file.metadata.filename, text),
       env.DB.prepare('UPDATE course_files SET indexed=1 WHERE id=? AND version=?').bind(id, version),
     ])
   }
@@ -154,16 +150,16 @@ export async function searchIndex(moodle, query, courses) {
       if (match.score >= 0.48 && info?.id && !items.has(info.id)) items.set(info.id, info)
     }
   }
-  const files = fileList(moodle)
+  const files = courseFiles(moodle)
   const results = []
   for (const hit of [...items.values()].slice(0, 8)) {
     const row = await env.DB.prepare('SELECT course,version FROM course_files WHERE id=? AND account=? AND indexed>0')
       .bind(hit.id, account).first()
     if (!row || !names.has(row.course) || (hit.version && hit.version !== row.version)) continue
     // Re-check live module visibility and version before exposing any stored excerpt.
-    const current = await optional(() => files.list_course_files(row.course, true), [])
-    const file = current.find(f => documentKey(account, row.course, f).version === row.version)
-    if (!file) continue
+    const resolved = await optional(() => files.resolveVersion(row.course, row.version))
+    if (!resolved) continue
+    const file = resolved.metadata
     const excerpt = hit.excerpt ?? await env.DB.prepare('SELECT substr(body,?,420) AS excerpt FROM materials WHERE account=? AND id=?')
       .bind(hit.start + 1, account, hit.id).first('excerpt')
     const url = new URL(moodle.endpoint)

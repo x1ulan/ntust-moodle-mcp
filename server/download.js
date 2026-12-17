@@ -1,5 +1,5 @@
 import { digest, downloadLifetime } from './cache.js'
-import { fileTools, openCourseFile } from './files.js'
+import { courseFiles, openCourseFile } from './files.js'
 import { createMoodleClient } from './moodle.js'
 
 function ticket(env, token, action, grant = {}) {
@@ -9,12 +9,12 @@ function ticket(env, token, action, grant = {}) {
   })
 }
 
-export async function issueDownload(moodle, request, readers, courseid, ...selector) {
+export async function issueDownload(moodle, request, reader, courseid, ...selector) {
   const origin = new URL(request.url)
   if (origin.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)) {
     throw new Error('Downloads require HTTPS')
   }
-  const { metadata } = await readers.original(courseid, ...selector)
+  const { metadata } = await reader.original(courseid, ...selector)
   const { moduleid, filename, filepath, filesize, timemodified, mimetype } = metadata
   const token = crypto.randomUUID()
   const response = await ticket(moodle.env, token, 'issue', {
@@ -41,7 +41,7 @@ export async function download(c, fetcher) {
     const grant = await response.json()
     const moodle = createMoodleClient(c.env, fetcher, c.req.raw.signal)
     if (await moodle.account() !== grant.account) return c.body(null, 403)
-    const file = await fileTools(moodle).original(grant.courseid, grant.moduleid, grant.filename, grant.filepath)
+    const file = await courseFiles(moodle).original(grant.courseid, grant.moduleid, grant.filename, grant.filepath)
     if (file.metadata.timemodified !== grant.timemodified || file.metadata.filesize !== grant.filesize) {
       return c.text('File changed. Request a new link.', 409)
     }
