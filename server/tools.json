@@ -93,7 +93,7 @@
   },
   {
     "name": "read_course_file",
-    "description": "Read a course file's contents: text from PDF, .docx, .pptx, .xlsx, .xlsm, HTML, subtitles, plain text and source code; images as images.\n\n    Use list_course_files to find moduleid and filename; pass filepath when a folder has\n    duplicate names. For PDFs and slides, pages selects pages or slides (\"3\", \"2-5\", \"1,4,7-\",\n    1-based). For other text, offset is the character to start from. max_chars caps the\n    text returned (default 60000, at most 140000); the header says how to get the rest.\n    Nothing is saved to disk. Scanned PDFs have no text to extract. Limit 25 MiB per file.\n    Set as_images=true for up to five PDF pages as JPEG images.",
+    "description": "Default for reading, summaries and analysis. Read a course file's contents: text from PDF, .docx, .pptx, .xlsx, .xlsm, HTML, subtitles, plain text and source code; images as images.\n\n    Use list_course_files to find moduleid and filename; pass filepath when a folder has\n    duplicate names. For PDFs and slides, pages selects pages or slides (\"3\", \"2-5\", \"1,4,7-\",\n    1-based). Each call returns up to 140000 characters. Use offset to resume text. The header says how to get the rest.\n    Nothing is saved to disk. Image-only PDF pages may be returned as images. Limit 25 MiB per file.\n    Set as_images=true for up to five PDF pages as JPEG images.",
     "inputSchema": {
       "properties": {
         "courseid": {
@@ -143,11 +143,6 @@
         "offset": {
           "default": 0,
           "title": "Offset",
-          "type": "integer"
-        },
-        "max_chars": {
-          "default": 60000,
-          "title": "Max Chars",
           "type": "integer"
         },
         "as_images": {

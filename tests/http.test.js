@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
 import { createApp } from '../server/app.js'
-import { createFileReader } from '../server/file-reader.js'
+import { renderPages } from '../server/pdf-images.js'
 import { zipSync, strToU8 } from 'fflate'
 import { simplePdf } from './fixtures.js'
 
@@ -30,24 +30,15 @@ const course = { id: 1, fullname: 'Distributed Systems', shortname: 'DS', progre
 const assignment = { id: 12, name: 'Design a distributed system', duedate: 1_796_400_000, cutoffdate: 1_796_500_000, intro: 'Design a distributed system. Submit a PDF report.' }
 const now = 1_796_300_000
 const env = { MCP_ACCESS_TOKEN: 'private-access', MOODLE_URL: endpoint, MOODLE_TOKEN: 'moodle-secret' }
-const readerUrl = 'https://reader.example.test/read'
-const readerEnv = { ...env, MOODLE_FILE_READER_URL: readerUrl, MOODLE_FILE_READER_TOKEN: 'reader-secret' }
-
 function fixture({ extraFiles = [] } = {}) {
   const courseFiles = new Map([...files, ...extraFiles])
-  const reader = createFileReader(readerEnv.MOODLE_FILE_READER_TOKEN)
   const calls = []
   const app = createApp({
+    renderPages,
     clock: () => now * 1000,
     async fetcher(url, options) {
       assert.equal(options.method, 'POST')
       assert.equal(options.redirect, 'manual')
-      if (url.href === readerUrl) {
-        assert.ok(options.body instanceof ReadableStream)
-        assert.equal(options.headers.authorization, 'Bearer reader-secret')
-        calls.push('file-reader')
-        return reader.fetch(new Request(url, options))
-      }
       const query = new URLSearchParams(options.body)
       const method = url.searchParams.get('wsfunction')
       calls.push(method || url.pathname)
@@ -194,18 +185,41 @@ test('strips Moodle tokens from content and refuses file redirects and foreign h
 test('enforces the 25 MiB limit before fetching or rendering a PDF', async () => {
   const { call, calls } = fixture({ extraFiles: [['large.pdf', { length: 25 * 1024 * 1024 + 1 }]] })
   for (const as_images of [false, true]) {
-    const result = await call('read_course_file', { courseid: 1, moduleid: 9, filename: 'large.pdf', as_images }, readerEnv)
+    const result = await call('read_course_file', { courseid: 1, moduleid: 9, filename: 'large.pdf', as_images }, env)
     assert.equal(result.isError, true)
     assert.match(result.content[0].text, /25 MiB/)
   }
-  assert.ok(!calls.some(path => path.endsWith('large.pdf') || path === 'file-reader'))
+  assert.ok(!calls.some(path => path.endsWith('large.pdf')))
 })
 
-test('renders a selected PDF page through the Hono reader', async () => {
-  const { call } = fixture()
-  const result = await call('read_course_file', { courseid: 1, moduleid: 9, filename: 'sample.pdf', pages: '1', as_images: true }, readerEnv)
-  assert.equal(result.content[1]?.mimeType, 'image/jpeg', result.content[0].text)
-  assert.match(result.content[1].data, /^\/9j\//)
+test('converts PDF text with Workers AI and checks live access before using R2', async () => {
+  const { call, calls } = fixture()
+  const data = new Map()
+  let conversions = 0
+  const cloud = {
+    ...env,
+    AI: { async toMarkdown({ blob }) {
+      conversions++
+      assert.equal(blob.type, 'application/pdf')
+      return { format: 'markdown', data: 'Text from AI' }
+    } },
+    DOCUMENTS: { get: key => data.has(key) ? new Response(data.get(key)) : null, put: (key, value) => data.set(key, value) },
+  }
+  const args = { courseid: 1, moduleid: 9, filename: 'sample.pdf' }
+  for (let i = 0; i < 2; i++) {
+    const result = await call('read_course_file', args, cloud)
+    assert.match(result.content[0].text, /Text from AI/)
+  }
+  assert.equal(conversions, 1)
+  assert.equal(calls.filter(name => name === 'core_course_get_contents').length, 2)
+  const page = await call('read_course_file', { ...args, pages: '1' }, cloud)
+  assert.match(page.content[0].text, /Browser Run/)
+})
+
+test('renders a PDF page locally for stdio', async () => {
+  const result = await renderPages(simplePdf(), '1')
+  assert.equal(result.images[0].mimeType, 'image/jpeg')
+  assert.match(result.images[0].data, /^\/9j\//)
 })
 
 test('looks up hidden quiz instructions, rules, attempts and grades in Chinese queries', async () => {
@@ -233,4 +247,41 @@ test('reads worksheets, HTML and subtitles', async () => {
   assert.match(await read('scores.xlsx'), /分數\nHW \| 90/)
   assert.doesNotMatch(await read('lab.html'), /bad\(\)/)
   assert.match(await read('lesson.srt'), /積分/)
+})
+
+test('shares allowlisted requests through KV across MCP calls and reports cache age', async () => {
+  const { call, calls } = fixture()
+  const cache = new Map()
+  const bindings = {
+    ...env,
+    CACHE: {
+      async get(key) { return cache.get(key) },
+      async put(key, value) { cache.set(key, JSON.parse(value)) },
+    },
+  }
+  const first = await call('get_my_courses', {}, bindings)
+  const second = await call('get_my_courses', {}, bindings)
+  assert.deepEqual(second.structuredContent, first.structuredContent)
+  assert.ok(Date.parse(second._meta.oldestSnapshot))
+  assert.equal(calls.filter(op => op === 'core_enrol_get_users_courses').length, 1)
+  assert.equal(calls.filter(op => op === 'core_webservice_get_site_info').length, 2)
+  for (const entry of cache.values()) entry.updated = 0
+  await call('get_my_courses', {}, bindings)
+  assert.equal(calls.filter(op => op === 'core_enrol_get_users_courses').length, 2)
+})
+
+test('returns an image-only page together with text from the same PDF', async () => {
+  const { call } = fixture({ extraFiles: [['mixed.pdf', simplePdf(true)]] })
+  const result = await call('read_course_file', { courseid: 1, moduleid: 9, filename: 'mixed.pdf' })
+  assert.match(result.content[0].text, /Moodle PDF sample/)
+  assert.match(result.content[0].text, /Page 2 has no body text/)
+  assert.equal(result.content[1].mimeType, 'image/jpeg')
+})
+
+test('reads long material and ignores legacy client limits', async () => {
+  const { call } = fixture({ extraFiles: [['long.txt', strToU8('文'.repeat(139997) + 'END')]] })
+  const read = extra => call('read_course_file', { courseid: 1, moduleid: 9, filename: 'long.txt', ...extra })
+  assert.match((await read({})).content[0].text, /END$/)
+  assert.match((await read({ max_chars: 22000 })).content[0].text, /END$/)
+  assert.match((await read({ offset: 22000 })).content[0].text, /END$/)
 })

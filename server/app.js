@@ -46,7 +46,7 @@ function toolResult(definition, result) {
   return { structuredContent, content: values.map(value => ({ type: 'text', text: JSON.stringify(value, null, 2) })) }
 }
 
-export function createApp({ fetcher = (...args) => fetch(...args), clock = () => Date.now() } = {}) {
+export function createApp({ fetcher = (...args) => fetch(...args), clock = () => Date.now(), renderPages } = {}) {
   const app = new Hono()
 
   app.use('/mcp', async (c, next) => {
@@ -67,7 +67,7 @@ export function createApp({ fetcher = (...args) => fetch(...args), clock = () =>
 
   app.post('/mcp', bodyLimit({ maxSize: 256 * 1024 }), async c => {
     const server = createServer({
-      env: c.env, fetcher, clock, request: c.req.raw,
+      env: c.env, fetcher, clock, renderPages, request: c.req.raw,
     })
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })
     try {
@@ -89,22 +89,29 @@ export function createServer({ env, fetcher = fetch, clock = Date.now, request, 
     const { name, arguments: input = {} } = params
     const definition = definitions.get(name)
     if (!definition) return toolError(`Unknown tool: ${name}`)
+    const started = Date.now()
+    let metrics
+    let success = false
     try {
       const args = argumentValues(definition, input)
       const requestSignal = request ? AbortSignal.any([request.signal, signal]) : signal
-      const moodle = createMoodleClient(env, fetcher, requestSignal)
+      const moodle = createMoodleClient(env, fetcher, requestSignal, false, name !== 'get_assignment_status')
+      metrics = moodle.metrics
       const now = Math.floor(clock() / 1000)
       const courses = courseTools(moodle, now, calendar(env.MOODLE_MCP_TIMEZONE))
-      const url = env.MOODLE_FILE_READER_URL
-      const secret = env.MOODLE_FILE_READER_TOKEN
-      const readers = fileTools(moodle, courses.rawCourse, url && secret ? { url, secret } : null, renderPages)
+      const readers = fileTools(moodle, courses.rawCourse, renderPages)
       const tools = {
-        ...courses, ...overviewTools(courses, now), ...planningTools(courses, now),
+        ...courses, ...overviewTools(courses, now, moodle), ...planningTools(courses, now, moodle),
         ...readers,
       }
-      return toolResult(definition, await tools[name](...args))
+      const result = toolResult(definition, await tools[name](...args))
+      if (metrics.oldest) result._meta = { oldestSnapshot: new Date(metrics.oldest).toISOString() }
+      success = true
+      return result
     } catch (error) {
       return toolError(error.message)
+    } finally {
+      if (env.LOG_METRICS === 'true') console.info({ tool: name, durationMs: Date.now() - started, success, ...metrics })
     }
   })
   return server

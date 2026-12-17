@@ -1,6 +1,11 @@
+import { browserPdf } from './browser.js'
+import { cachedDocument, extractPdf } from './documents.js'
+import { FileReadError, pagedText, attachPages } from './pages.js'
 import { plain } from './activities.js'
 import { readImage } from './images.js'
 import { openPptx, readDocx, readWorkbook } from './office.js'
+
+export { FileReadError, parsePages } from './pages.js'
 
 const MIB = 1024 * 1024
 export const MAX_FILE_BYTES = 25 * MIB
@@ -8,8 +13,6 @@ const textExtensions = new Set(('srt vtt sbv ass ssa lrc txt md markdown rst csv
   'py c h cc cpp cxx hpp java kt js ts jsx tsx go rs rb php cs swift m r lua hs ml scala sql sh bash ps1 bat asm ' +
   's v sv vhd vhdl mk cmake gradle dart pl jl erl ex exs').split(' '))
 const textNames = new Set(['makefile', 'dockerfile', 'readme', 'license'])
-
-export class FileReadError extends Error {}
 
 function fileKind({ filename, mimetype }) {
   const name = filename.toLowerCase()
@@ -24,69 +27,7 @@ function fileKind({ filename, mimetype }) {
   return null
 }
 
-export function parsePages(pages, total) {
-  const indexes = new Set()
-  if (!pages?.trim()) return Array.from({ length: total }, (_, index) => index)
-  for (const raw of pages.split(',')) {
-    const part = raw.trim()
-    const match = /^(\d+)\s*(?:-\s*(\d+)?)?$/.exec(part)
-    if (!match) throw new FileReadError(`Invalid page range "${part}"; use forms like 3, 2-5 or 1,4,7-9`)
-    const start = Number(match[1])
-    const end = match[2] ? Number(match[2]) : part.includes('-') ? total : start
-    if (start < 1 || end < start) throw new FileReadError(`Invalid page range "${part}"`)
-    for (let page = start; page <= Math.min(end, total); page++) indexes.add(page - 1)
-  }
-  if (!indexes.size) throw new FileReadError(`No pages in range "${pages}"; the file has ${total} page(s)`)
-  return [...indexes]
-}
-
-function ranges(indexes) {
-  const spans = []
-  let start
-  let end
-  for (const page of [...indexes].sort((a, b) => a - b)) {
-    if (end !== undefined && page !== end + 1) spans.push(start === end ? `${start + 1}` : `${start + 1}-${end + 1}`)
-    if (end === undefined || page !== end + 1) start = page
-    end = page
-  }
-  if (end !== undefined) spans.push(start === end ? `${start + 1}` : `${start + 1}-${end + 1}`)
-  return spans.join(', ') || 'none'
-}
-
-async function pagedText(label, length, read, pages, limit) {
-  const indexes = parsePages(pages, length)
-  const blocks = []
-  const shown = []
-  let used = 0
-  let next
-  for (const [position, index] of indexes.entries()) {
-    const block = `--- ${label} ${index + 1} ---\n${(await read(index)).trim()}\n`
-    const characters = [...block]
-    if (used + characters.length > limit) {
-      if (!shown.length) {
-        blocks.push(characters.slice(0, limit).join(''))
-        shown.push(index)
-        next = indexes[position + 1]
-      } else {
-        next = index
-      }
-      break
-    }
-    blocks.push(block)
-    shown.push(index)
-    used += characters.length + 1
-  }
-  const type = label.toLowerCase() + (shown.length === 1 ? '' : 's')
-  let details = `Showing ${type} ${ranges(shown)} of ${length}.`
-  if (next !== undefined) details += ` Truncated at ${limit} characters; call again with pages="${next + 1}-" for the rest.`
-  const text = blocks.join('\n')
-  if (label === 'Page' && !text.replace(/--- Page \d+ ---|\s/g, '')) {
-    details += '\nNo text layer on these pages; the PDF is probably scanned images, so its text cannot be extracted. Call again with as_images=true.'
-  }
-  return { details, text }
-}
-
-async function readPdf(data, pages, limit) {
+async function readPdf(data, pages, limit, offset) {
   const { getDocumentProxy } = await import('unpdf')
   let document
   try {
@@ -99,7 +40,7 @@ async function readPdf(data, pages, limit) {
       } finally {
         page.cleanup()
       }
-    }, pages, limit)
+    }, pages, limit, offset)
   } catch (error) {
     if (error.name === 'PasswordException') throw new FileReadError('The PDF is password protected')
     throw error
@@ -118,6 +59,7 @@ function readText(data) {
 }
 
 function characterSlice(text, offset, limit) {
+  if (!/[\uD800-\uDBFF]/.test(text)) return { part: text.slice(offset, offset + limit), length: text.length }
   let start = 0
   let end = 0
   let length = 0
@@ -149,7 +91,7 @@ function enforceSize(size, maxBytes, metadataSize = 0) {
   if (metadataSize && size !== metadataSize) throw new FileReadError('Fetched size does not match Moodle file metadata')
 }
 
-export function boundedFileStream(body, maxBytes, metadataSize = 0) {
+function boundedFileStream(body, maxBytes, metadataSize = 0) {
   let size = 0
   return body.pipeThrough(new TransformStream({
     transform(chunk, controller) {
@@ -202,7 +144,7 @@ async function checkJsonFile(body) {
   })
 }
 
-async function openCourseFile(moodle, { metadata, source }) {
+export async function openCourseFile(moodle, { metadata, source }) {
   enforceSize(metadata.filesize, MAX_FILE_BYTES)
   const url = fileUrl(moodle.endpoint, source)
   const token = await moodle.token()
@@ -236,15 +178,18 @@ async function openCourseFile(moodle, { metadata, source }) {
   }
 }
 
-async function renderCourseFile(kind, data, { pages, offset, limit }) {
+async function renderCourseFile(kind, data, { pages, limit, offset }) {
   if (kind === 'image') return { image: await readImage(data) }
-  if (kind === 'pdf') return readPdf(data, pages, limit)
+  if (kind === 'pdf') return readPdf(data, pages, limit, offset)
   if (kind === 'pptx') {
     const slides = openPptx(data)
-    return pagedText('Slide', slides.length, slides.text, pages, limit)
+    return pagedText('Slide', slides.length, slides.text, pages, limit, offset)
   }
   const readers = { docx: readDocx, xlsx: readWorkbook, html: bytes => plain(readText(bytes)) ?? '', text: readText }
-  const full = readers[kind](data)
+  return { text: readers[kind](data) }
+}
+
+function textResult(full, offset, limit) {
   const { part, length } = characterSlice(full, offset, limit)
   if (offset && offset >= length) throw new FileReadError(`offset ${offset} is past the end of the text (${length} characters)`)
   const end = Math.min(offset + limit, length)
@@ -252,52 +197,19 @@ async function renderCourseFile(kind, data, { pages, offset, limit }) {
   return { details: `Characters ${offset}-${end} of ${length}.${more}`, text: part }
 }
 
-async function remotePdfImages(moodle, file, pages, { url, secret }) {
-  const target = new URL(url)
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)
-  if ((target.protocol !== 'https:' && !(local && target.protocol === 'http:')) || target.username || target.password) {
-    throw new FileReadError('MOODLE_FILE_READER_URL must be an HTTPS URL')
-  }
-  const body = await openCourseFile(moodle, file)
-  let response
-  try {
-    response = await moodle.fetcher(target, {
-      method: 'POST', body, duplex: 'half', redirect: 'manual',
-      headers: {
-        authorization: `Bearer ${secret}`,
-        'content-type': 'application/octet-stream',
-        'x-moodle-file-options': JSON.stringify({ pages }),
-      },
-      signal: AbortSignal.any([moodle.signal ?? new AbortController().signal, AbortSignal.timeout(60_000)]),
-    })
-  } catch {
-    await body.cancel().catch(() => {})
-    throw new FileReadError('The PDF renderer could not process the Moodle download')
-  }
-  if (![200, 400, 413, 422].includes(response.status)) {
-    await response.body?.cancel()
-    throw new FileReadError(`The PDF renderer returned HTTP ${response.status}`)
-  }
-  const content = await new Response(boundedFileStream(response.body, 2 * MIB)).json()
-  if (!response.ok) {
-    throw new FileReadError(typeof content.error === 'string' ? content.error.slice(0, 500) : 'The PDF renderer rejected the document')
-  }
-  if (typeof content.details === 'string' && Array.isArray(content.images) &&
-      content.images.length > 0 && content.images.length <= 5 && content.images.every(image => image.type === 'image' &&
-        image.mimeType === 'image/jpeg' && typeof image.data === 'string')) return content
-  throw new FileReadError('The PDF renderer returned an invalid response')
-}
-
 const textBlock = text => ({ type: 'text', text })
 
-export function fileTools(moodle, rawCourse, reader, renderPages) {
-  async function files(courseid) {
+export function fileTools(moodle, rawCourse, renderPages) {
+  async function files(courseid, fresh = false) {
     if (courseid <= 0) throw new FileReadError('courseid must be positive')
     const results = []
-    const sections = await rawCourse(courseid)
+    const sections = fresh ? await moodle.api('core_course_get_contents', { courseid }, true) : await rawCourse(courseid)
     const attachments = new Map()
     if (sections.some(section => section.modules?.some(module => module.modname === 'assign'))) {
-      const data = await moodle.api('mod_assign_get_assignments', { 'courseids[0]': courseid }).catch(() => ({}))
+      const data = await moodle.api('mod_assign_get_assignments', { 'courseids[0]': courseid }, fresh).catch(error => {
+        if (moodle.refresh) throw error
+        return {}
+      })
       for (const course of data.courses ?? []) {
         for (const item of course.assignments ?? []) {
           attachments.set(item.cmid, (item.introattachments ?? []).map(file => ({ ...file, type: 'file' })))
@@ -305,7 +217,9 @@ export function fileTools(moodle, rawCourse, reader, renderPages) {
       }
     }
     for (const section of sections) {
+      if (section.uservisible === false) continue
       for (const module of section.modules ?? []) {
+        if (module.uservisible === false) continue
         for (const file of [...(module.contents ?? []), ...(attachments.get(module.id) ?? [])]) {
           if (file.type !== 'file' || !file.filename || !file.fileurl) continue
           const metadata = {
@@ -320,38 +234,76 @@ export function fileTools(moodle, rawCourse, reader, renderPages) {
     }
     return results
   }
-  async function list_course_files(courseid) {
-    return (await files(courseid)).map(file => file.metadata)
+  async function list_course_files(courseid, fresh = false) {
+    return (await files(courseid, fresh)).map(file => file.metadata)
   }
-  async function selectFile(courseid, moduleid, filename, filepath) {
-    const matches = (await files(courseid)).filter(({ metadata }) => metadata.moduleid === moduleid &&
+  async function selectFile(courseid, moduleid, filename, filepath, fresh = false) {
+    const matches = (await files(courseid, fresh || Boolean(moodle.env.DB || moodle.env.DOCUMENTS))).filter(({ metadata }) => metadata.moduleid === moduleid &&
       (filename == null || metadata.filename === filename) && (filepath == null || metadata.filepath === filepath))
     if (matches.length !== 1) throw new FileReadError('File not found or ambiguous; use list_course_files and specify filename/filepath')
     return matches[0]
   }
-  async function read_course_file(courseid, moduleid, filename, filepath, pages, offset = 0, max_chars = 60_000, as_images = false) {
+  async function read_course_file(courseid, moduleid, filename, filepath, pages, offset = 0, as_images = false) {
     const file = await selectFile(courseid, moduleid, filename, filepath)
     const { metadata, kind } = file
     if (!kind) throw new FileReadError(`Cannot read "${metadata.filename}": supported types are PDF, .docx, .pptx, .xlsx, .xlsm, HTML, images and plain text or source code`)
     if (as_images && !['pdf', 'image'].includes(kind)) throw new FileReadError('as_images requires a PDF or image')
     const pdfImages = as_images && kind === 'pdf'
-    if (pdfImages && !reader && !renderPages) throw new FileReadError('Configure MOODLE_FILE_READER_URL and MOODLE_FILE_READER_TOKEN for PDF images')
+    moodle.metrics.fileSize = metadata.filesize
+    enforceSize(metadata.filesize, MAX_FILE_BYTES)
+    if (pdfImages && !moodle.env.BROWSER && !renderPages) throw new FileReadError('Configure Browser Run for PDF images')
     const selection = kind === 'pdf' || kind === 'pptx' ? pages?.replace(/\s/g, ' ') : undefined
     if ((selection?.length ?? 0) > 1000) throw new FileReadError('Page selection is too long')
     if (selection && /[^0-9, -]/.test(selection)) throw new FileReadError('Invalid page range')
-    const options = { pages: selection, offset: Math.max(0, offset), limit: Math.max(1000, Math.min(max_chars, 140_000)) }
+    const options = { pages: selection, offset: Math.max(0, offset), limit: 140_000 }
     const size = metadata.filesize >= MIB ? `${(metadata.filesize / MIB).toFixed(1)} MiB` : `${(metadata.filesize / 1024).toFixed(0)} KiB`
     const heading = `File: ${metadata.filename} (${metadata.mimetype || 'unknown type'}, ${size}) - course ${courseid}, module ${moduleid} "${metadata.module}", section "${metadata.section}"`
     try {
-      let result
-      if (pdfImages && !renderPages) {
-        result = await remotePdfImages(moodle, file, selection, reader)
-      } else {
+      const cloudPdf = kind === 'pdf' && Boolean(moodle.env.AI)
+      const byPage = kind === 'pptx' || (kind === 'pdf' && (!cloudPdf || selection?.trim() || pdfImages))
+      async function load() {
+        if (cloudPdf && byPage) {
+          moodle.metrics.parser = 'browser'
+          return browserPdf(moodle, courseid, file, { ...options, asImages: pdfImages })
+        }
+        moodle.metrics.parser = cloudPdf ? 'toMarkdown' : kind
         const body = await openCourseFile(moodle, file)
         const data = new Uint8Array(await new Response(body).arrayBuffer())
-        result = pdfImages ? await renderPages(data, selection) : await renderCourseFile(kind, data, options)
+        if (cloudPdf) {
+          try {
+            return await extractPdf(moodle.env, data)
+          } catch (error) {
+            if (!moodle.env.BROWSER || !moodle.env.pdfSource) throw error
+            return { text: '' }
+          }
+        }
+        if (pdfImages) return renderPages(data, selection)
+        const result = await renderCourseFile(kind, kind === 'pdf' && renderPages ? data.slice() : data, options)
+        if (result.missing?.length && renderPages) return attachPages(result, result.missing, pages => renderPages(data, pages))
+        return result
       }
-      if (result.images) return [textBlock(heading + '\n' + result.details), ...result.images]
+      if (!byPage && kind !== 'image') {
+        const full = await cachedDocument(moodle, courseid, metadata, load)
+        if (cloudPdf && !full.text.trim() && moodle.env.BROWSER && moodle.env.pdfSource) {
+          moodle.metrics.parser = 'browser'
+          const pageResult = await browserPdf(moodle, courseid, file, options)
+          return [textBlock(heading + '\n' + pageResult.details + '\n\n' + pageResult.text), ...(pageResult.images ?? [])]
+        }
+        let supplement
+        if (full.inspect && moodle.env.BROWSER && moodle.env.pdfSource && !options.offset) {
+          try {
+            supplement = await browserPdf(moodle, courseid, file, {
+              limit: options.limit, inspect: true, formulas: full.formulas,
+            })
+          } catch {
+            supplement = { details: 'Could not verify image pages. Retry with pages and as_images=true.' }
+          }
+        }
+        const { text, details } = textResult(full.text, options.offset, options.limit)
+        return [textBlock([heading, full.details, details, supplement?.details].filter(Boolean).join('\n') + '\n\n' + text), ...(supplement?.images ?? [])]
+      }
+      const result = await load()
+      if (result.images) return [textBlock(heading + '\n' + result.details + (result.text ? '\n\n' + result.text : '')), ...result.images]
       if (result.image) return [textBlock(heading), result.image]
       return [textBlock(`${heading}\n${result.details}\n\n${result.text}`)]
     } catch (error) {

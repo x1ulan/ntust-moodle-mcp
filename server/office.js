@@ -1,3 +1,4 @@
+import { mathType } from './mathtype.js'
 import { strFromU8, unzipSync } from 'fflate'
 import { parseDocument } from 'htmlparser2'
 
@@ -11,23 +12,34 @@ function named(node, name) {
 
 function archive(data, folder) {
   let size = 0
+  let binarySize = 0
   const files = unzipSync(data, {
     filter(entry) {
-      if (!entry.name.startsWith(folder + '/') || !/\.(xml|rels)$/.test(entry.name)) return false
+      if (!entry.name.startsWith(folder + '/')) return false
+      const ole = /^ppt\/embeddings\/[^/]+\.bin$/i.test(entry.name)
+      if (ole) {
+        if (entry.originalSize > 1048576 || binarySize + entry.originalSize > 8388608) return false
+        binarySize += entry.originalSize
+        return true
+      }
+      if (!/\.(xml|rels)$/.test(entry.name)) return false
       size += entry.originalSize
       if (size > 16 * 1024 * 1024) throw new Error('Office document XML exceeds the extraction limit')
       return true
     },
   })
-  return path => {
+  const xml = path => {
     const data = files[path]
     return data ? parseDocument(strFromU8(data), { xmlMode: true }) : null
   }
+  xml.bytes = path => files[path]
+  return xml
 }
 
 function paragraph(node) {
   const visit = child => {
     const tag = child.name?.split(':').at(-1)
+    if (tag === 'AlternateContent') return children(child, 'Choice').map(visit).find(Boolean) || children(child, 'Fallback').map(visit).join('')
     if (child.name?.startsWith('m:')) {
       const part = name => children(first(child, name)).map(visit).join('')
       if (tag === 'nary') {
@@ -97,17 +109,42 @@ export function openPptx(data) {
     text(index) {
       const lines = []
       const slide = xml(slides[index])
+      const relations = relationships(xml, slides[index])
       function readShapes(parent) {
         for (const shape of children(parent)) {
           const tag = shape.name?.split(':').at(-1)
-          if (tag === 'grpSp') readShapes(shape)
+          if (tag === 'grpSp') { readShapes(shape); continue }
+          if (tag === 'AlternateContent') {
+            const before = lines.length
+            for (const branch of [...children(shape, 'Choice'), ...children(shape, 'Fallback')]) {
+              readShapes(branch)
+              if (lines.length > before) break
+            }
+            continue
+          }
+          const objects = tag === 'oleObj' ? [shape] : named(shape, 'oleObj')
+          for (const object of objects) {
+            const path = relations.get(object.attribs['r:id'])?.path
+            const formula = mathType(xml.bytes(path))
+            if (!formula && !/equation|mathtype|dsmt/i.test([object.attribs.progId, object.attribs.name].join(' '))) continue
+            const alt = named(shape, 'cNvPr').flatMap(n => [n.attribs.descr, n.attribs.title])
+              .find(value => value && !/^(mathtype|equation|object)( equation)?[ 0-9]*$/i.test(value))
+            lines.push(formula ? '$' + formula + '$' : alt || '[MathType equation unavailable on slide ' + (index + 1) + ']')
+          }
+          if (tag === 'pic') {
+            const props = named(shape, 'cNvPr')[0]?.attribs
+            if (props?.descr) lines.push(props.descr)
+          }
+          if (!first(shape, 'txBody')) {
+            for (const math of named(shape, 'oMath')) lines.push(paragraph(math))
+          }
           const text = named(first(shape, 'txBody'), 'p').map(paragraph).filter(Boolean).join('\n')
           if (text) lines.push(text)
           for (const node of named(first(shape, 'graphic'), 'tbl')) lines.push(...table(node))
         }
       }
       readShapes(named(slide, 'spTree')[0])
-      const notes = [...relationships(xml, slides[index]).values()].find(link => link.type === 'notesSlide')
+      const notes = [...relations.values()].find(link => link.type === 'notesSlide')
       if (notes) {
         const body = named(xml(notes.path), 'sp').find(shape => named(shape, 'ph').some(node => node.attribs.type === 'body'))
         const text = named(first(body, 'txBody'), 'p').map(paragraph).filter(Boolean).join('\n')

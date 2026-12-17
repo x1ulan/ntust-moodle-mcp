@@ -6,7 +6,3 @@ MCP_ACCESS_TOKEN="your-separate-random-mcp-bearer-token"
 # Alternatively, leave MOODLE_TOKEN out and set both SSO secrets.
 # MOODLE_SSO_USERNAME="your-sso-username"
 # MOODLE_SSO_PASSWORD="your-sso-password"
-
-# Node PDF renderer for as_images on Workers.
-# MOODLE_FILE_READER_URL="https://reader.example.edu/read"
-# MOODLE_FILE_READER_TOKEN="your-separate-random-reader-token"
