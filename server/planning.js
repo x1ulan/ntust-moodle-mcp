@@ -1,3 +1,4 @@
+import { labelsFor } from './classify.js'
 import { plain, publicUrl } from './activities.js'
 import { DAY, bestEffort, normalize } from './courses.js'
 import { MoodleError } from './moodle.js'
@@ -35,7 +36,7 @@ function requirements(intro) {
   })
 }
 
-export function planningTools(tools, now) {
+export function planningTools(tools, now, moodle) {
   async function assignment(id, operation) {
     const item = (await tools.get_assignments()).find(candidate => candidate.id === id)
     if (!item) throw new MoodleError('not_found', `Assignment ${id} not found`, operation)
@@ -45,8 +46,12 @@ export function planningTools(tools, now) {
   const formattedDue = item => item.duedate > 0 ? tools.time.isoTime(item.duedate) : null
   const remaining = item => item.duedate > 0 ? Math.floor((item.duedate - now) / DAY) : null
   const sections = item => bestEffort(() => tools.get_course_content(item.courseid), [])
-  function extract(item) {
+  async function extract(item) {
     const reqs = requirements(item.intro)
+    const unclear = reqs.filter(row => row.category === 'deliverable' && !contains(row.requirement.toLowerCase(), categories.deliverable))
+    const labels = await labelsFor(moodle, unclear.map(row => row.requirement), Object.keys(categories),
+      'Classify these assignment requirements by their primary purpose.')
+    labels.forEach((category, i) => { unclear[i].category = category })
     const intro = item.intro ? clean(item.intro) : null
     const select = category => reqs.filter(req => req.category === category).map(req => req.requirement)
     const deliverables = select('deliverable')
@@ -68,15 +73,15 @@ export function planningTools(tools, now) {
     const status = await bestEffort(() => tools.get_assignment_status(id, false), null)
     const progress = await bestEffort(() => tools.get_course_progress(item.courseid), [])
     const grades = await bestEffort(() => tools.get_grades(item.courseid), [])
-    const modules = (await sections(item)).flatMap(section => section.modules)
-    const reqs = requirements(item.intro)
+    const materials = await bestEffort(() => find_relevant_materials(id), null)
+    const { requirements: reqs } = await extract(item)
     return {
       ...title(item), status: status?.submission_status ?? null, submitted: status?.submitted ?? false, graded: status?.graded ?? false,
       duedate: item.duedate, duedate_formatted: formattedDue(item), days_remaining: remaining(item),
       is_overdue: !item.grade_only && item.duedate > 0 && item.duedate < now && !status?.submitted,
       intro_length: [...(item.intro ?? '')].length, has_intro: Boolean(item.intro?.trim()),
       requirements_count: reqs.length, requirements: reqs.slice(0, 10),
-      relevant_materials_count: modules.filter(module => module.contents?.length || module.url).length,
+      relevant_materials_count: materials?.total_count ?? 0,
       course_progress: progress.find(course => course.courseid === item.courseid)?.progress_percentage ?? null,
       course_grade: grades.find(grade => grade.grade && grade.itemname?.toLowerCase().includes(item.name.toLowerCase()))?.grade ?? null,
     }
@@ -127,7 +132,8 @@ export function planningTools(tools, now) {
       }
     }
     const course_content_items = content.sort((a, b) => b.relevance_score - a.relevance_score).slice(0, 10)
-    const results = keys.length ? await bestEffort(() => tools.search_course_materials(keys.slice(0, 5).join(' ')), []) : []
+    const query = keys.length ? keys.slice(0, 5).join(' ') : item.name
+    const results = await bestEffort(() => tools.search_course_materials(query), [])
     const search_results = results.slice(0, 10).map(result => ({
       title: result.title, type: 'search_result', course_name: result.course_name || item.coursename,
       relevance_score: Number(score(`${result.title} ${result.content}`, all).toFixed(2)),
@@ -137,7 +143,7 @@ export function planningTools(tools, now) {
   }
   async function decompose_task(id) {
     const item = await assignment(id, 'decompose_task')
-    const { deliverables, evaluation_criteria } = extract(item)
+    const { deliverables, evaluation_criteria } = await extract(item)
     const parts = evaluation_criteria.filter(text => /^第.+部分|[\d]+[%％]|\d+ (points|pts)/i.test(text))
     const work = parts.length > 1 ? parts : deliverables
     const names = (await sections(item)).map(section => section.name).filter(Boolean)

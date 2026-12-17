@@ -1,3 +1,4 @@
+import { labelsFor } from './classify.js'
 import { plain } from './activities.js'
 import { DAY, bestEffort, normalize, pick } from './courses.js'
 
@@ -13,7 +14,7 @@ const keywords = {
   search: ["search", "find", "look for", "material", "slides", "resource", "找", "搜尋", "講義", "投影片", "教材", "檔案", "資料", "знайти", "пошук"],
 }
 
-export function overviewTools(courses, now) {
+export function overviewTools(courses, now, moodle) {
   const { date, isoTime, monday, day } = courses.time
   const {
     get_assignments, get_assignment_status, get_upcoming_deadlines, get_grades, get_my_courses,
@@ -141,6 +142,9 @@ export function overviewTools(courses, now) {
     const names = new Map(selected.map(course => [course.id, course.fullname]))
     const matches = name => !named.length || named.some(course => course.fullname === name)
     let sources = Object.keys(keywords).filter(source => keywords[source].some(keyword => lower.includes(keyword)))
+    if (!sources.length) {
+      sources = await labelsFor(moodle, [question], Object.keys(keywords), 'Choose the Moodle data source for this student question.')
+    }
     if (!sources.length) sources = named.length ? ['deadlines', 'assignments', 'exams', 'announcements'] : ['deadlines', 'courses']
     let window
     if (/今天|today/.test(lower)) window = [day(now), day(now, 1)]

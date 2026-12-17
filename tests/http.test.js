@@ -270,6 +270,16 @@ test('shares allowlisted requests through KV across MCP calls and reports cache 
   assert.equal(calls.filter(op => op === 'core_enrol_get_users_courses').length, 2)
 })
 
+test('limits AI intent routing to known sources and falls back on invalid labels', async () => {
+  const { call } = fixture()
+  const query = { question: '有什麼新鮮事' }
+  const ai = label => ({ ...env, AI: { run: async () => ({ response: { labels: [label] } }) } })
+  const result = await call('ask_moodle', query, ai('announcements'))
+  assert.deepEqual(result.structuredContent.data_sources, ['announcements'])
+  const fallback = await call('ask_moodle', query, ai('untrusted'))
+  assert.deepEqual(fallback.structuredContent.data_sources, ['deadlines', 'courses'])
+})
+
 test('returns an image-only page together with text from the same PDF', async () => {
   const { call } = fixture({ extraFiles: [['mixed.pdf', simplePdf(true)]] })
   const result = await call('read_course_file', { courseid: 1, moduleid: 9, filename: 'mixed.pdf' })
